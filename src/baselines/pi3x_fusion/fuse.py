@@ -164,7 +164,20 @@ def merge_reductions(chunks, minimum_views):
             'weight': weight[valid].astype(np.float32)}
 
 
-def load_frame(run, frame):
+def group_masks(masks, settings):
+    """Indices of masks that mostly consist of two or more smaller same-frame masks (group boxes)."""
+    areas = masks.reshape(len(masks), -1).sum(1)
+    groups = []
+    for i in range(len(masks)):
+        children = [j for j in range(len(masks)) if j != i and areas[j] < settings['max_child_area'] * areas[i]
+                    and np.logical_and(masks[i], masks[j]).sum() >= settings['child_inside'] * areas[j]]
+        if len(children) >= settings['min_children'] and \
+                np.logical_and(masks[i], masks[children].any(0)).sum() >= settings['min_cover'] * areas[i]:
+            groups.append(i)
+    return groups
+
+
+def load_frame(run, frame, group_filter=None):
     index = frame['frame_index']
     data = dict(np.load(run / 'rgbd' / f'frame_{index:04d}.npz'))
     shape = data['depth'].shape
@@ -173,6 +186,10 @@ def load_frame(run, frame):
     masks = read_masks(run / 'proposals' / proposal['mask_file'])
     if masks.shape[1:] != shape:
         masks = np.stack([np.array(Image.fromarray(x).resize(shape[::-1], Image.Resampling.NEAREST)) for x in masks]) if len(masks) else np.empty((0, *shape), bool)
+    if group_filter and group_filter.get('enabled') and len(masks):
+        # Group proposals own no pixels and lift no points, so they can neither start nor grow a track.
+        masks = masks.copy()
+        masks[group_masks(masks, group_filter)] = False
     owner = make_owner(masks)
     points = world_points(data['depth'], data['K'], data['camera_to_world_cv'])
     return data, rgb, proposal, masks, owner, points
@@ -186,7 +203,7 @@ def main():
     rng = np.random.default_rng(config['seed'])
     observations = []
     for frame in frames:
-        data, rgb, proposal, masks, owner, points = load_frame(run, frame)
+        data, rgb, proposal, masks, owner, points = load_frame(run, frame, cfg.get('group_mask_filter'))
         candidates = []
         for obj in proposal['objects']:
             mask = owner == obj['proposal_id']
@@ -221,7 +238,7 @@ def main():
     frame_lookup = {x['frame_index']: x for x in associations}
     (run / 'instances').mkdir(exist_ok=True)
     for frame in frames:
-        data, rgb, proposal, masks, owner, points = load_frame(run, frame)
+        data, rgb, proposal, masks, owner, points = load_frame(run, frame, cfg.get('group_mask_filter'))
         labels = np.zeros(owner.shape, np.uint16)
         assignment = frame_lookup[frame['frame_index']]['proposal_to_object']
         for proposal_id, object_id in assignment.items():

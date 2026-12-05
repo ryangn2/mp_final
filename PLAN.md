@@ -1,7 +1,7 @@
-# Final Track 2 — code summary + 3-week improvement roadmap
+# Final Track 2 — code summary + improvement roadmap
 
 ## Context
-CS498 Final Track 2: posed RGB video (192 frames, 512²) → separate, textured, world-space meshes per object, plus the table. Deadline **Dec 9, 2026**. This is an AI-assisted project: log real AI interactions in `ai_collaboration.jsonl`, which is graded under the report.
+CS498 Final Track 2: posed RGB video (192 frames, 512²) → separate, textured, world-space meshes per object, plus the table. Deadline **Dec 9, 2026, 23:59 America/Chicago** (Dec 10 05:59 UTC). This is an AI-assisted project: log real AI interactions in `submission/ai_collaboration.jsonl`, which is graded under the report.
 
 Baseline Val means (`configs/baseline_reference.json`):
 
@@ -15,9 +15,150 @@ Baseline Val means (`configs/baseline_reference.json`):
 | **collision-free** | 10% | **0.00** | — |
 | benchmark | | 33.7 | 25.2 |
 
+Test benchmark 25.2 is the reference. Our own baseline upload scored **25.16264 on Kaggle** (2026-12-05).
+
 Full numeric credit needs 0.75 per metric on both Val and Test. Below 0.75, credit is linear.
 
-The user develops on macOS. The campus Linux GPU will be ready by the end of week 1. Goals: week 2 = cheap wins; week 3 = experimental idea, then full Val, report and finishing touches.
+The user develops on macOS. GPU work runs on **Google Colab (A100 now, L4 before)** through the `colab-mcp` server; see `.claude/CLAUDE.md` for runtime choice, bootstrap and gotchas.
+
+## Status (2026-12-05)
+- **Done:**
+  - Colab environment fully built: perception, Fire3D reconstruction (flash-attn 2.7.3, nvdiffrast, spconv, …) and Blender evaluation.
+  - Build cache uploaded to the private HF dataset `RNg-ML/mp_final-colab-cache` (12.3 GB). `startup.sh` restores from it; restore onto a fresh VM takes ≈15 min.
+  - **Baseline reproduced on `dev_scene_000`:**
+
+    | | dev_scene_000 (L4) | Dev reference mean |
+    |---|---:|---:|
+    | matching | 0.80 | 0.66 |
+    | scene geometry | 0.72 | 0.59 |
+    | object geometry | 0.51 | 0.38 |
+    | scene appearance | 0.54 | 0.52 |
+    | object appearance | 0.41 | 0.32 |
+    | collision-free | 0.00 | 0.01 |
+    | **benchmark** | **54.94** | 45.45 |
+
+  - **Val baseline (2026-11-20): benchmark mean 33.67 over 10/10 scenes**, matching the 33.7 reference.
+    Per scene: 000 28.77, 001 22.57, 002 37.85, 003 32.98, 004 45.87, 005 38.78, 006 34.54, 007 34.84, 008 29.92,
+    009 30.53. Component means: matching 0.430, scene geometry 0.572, object geometry 0.197, scene appearance 0.487,
+    object appearance 0.159, collision-free 0.00 (zero on every scene, a clear target for improvement).
+    `outputs/baseline/val_summary.json` holds the full summary.
+  - **Test baseline (2026-12-03, A100): 20/20 scenes inferred and VALID.**
+  - **Kaggle baseline upload (2026-12-05): 25.16264.** CSV `outputs/kaggle/baseline_test.csv` (in the HF backup):
+    149,729,918 bytes, SHA-256 `24ab17f5e5a6fd225b8939525a56120b85ba782617ced89e258a2473e4419c58`, 40,960 rows.
+  - Kaggle rehearsal on `val_scene_000` passed: `check_kaggle_submission` reports FORMAT OK, and its score equals
+    `evaluate.py` exactly.
+  - Outputs (pruned) are backed up to the private HF dataset `RNg-ML/mp_final-outputs` under `outputs/`.
+- **Kaggle baseline submission ID: 59406932** (from the student, 2026-12-05). The `KAGGLE_API_TOKEN` Colab secret
+  lets `kaggle competitions submissions -c cs498-fall-2026-track2-reconstruction` list submissions on the VM; never
+  print the token. The baseline receipt goes to `outputs/kaggle/baseline_receipt.json`, **not**
+  `submission/kaggle_receipt.json`, which is reserved for the final selected entry.
+- **Val diagnostics (2026-12-05)**, from the backed-up baseline reports and GT/pred feature bounds:
+  - 74 foreground GT objects: **25 matched, 25 overlapped by a prediction at IoU 0.05–0.25, 24 with no overlapping
+    prediction** (small: median 6.7 cm max extent). Only 51 tracks survive the 48-frame rule (≈17 of them table
+    pieces), so ~34 foreground predictions exist for 74 objects.
+  - **Table:** the GT table object includes its legs (box z 0 → 0.72 m; ≈18% of its surface points lie below 0.6 m).
+    In 000, 001, 005, 008, 009 perception observed only the tabletop (observed-points z 0.709–0.748), so Fire3D made a
+    slab, IoU 0.02–0.08, `support_complete=False`, and collision is 0 for the scene. In the other 5 scenes the legs
+    were observed (points from z 0.14–0.19) and the table matched at IoU 0.47–0.80. GT `floor_z` is −0.006 in every
+    Val scene. Any table bottom ≤ ~0.5 m would pass the 0.25 IoU threshold in the slab scenes.
+  - **Why the legs go unseen: camera elevation, not detection.** Each scene is a constant-height orbit. Missed tables
+    are exactly the steep orbits: 2.2–2.8 m high, pitched 51–57° down. Matched tables are 1.8–2.1 m, 38–45° down.
+    From the steep orbits the tabletop hides the legs in every frame, so no multi-view accumulation (TSDF, 3DGS,
+    feature volumes) can recover them; only amodal completion with a floor estimate can.
+  - **Split shift:** steep orbits (≥48°) are 2/30 Dev, 5/10 Val, **10/20 Test** (53–59°). In the Test baseline, 8 of
+    those 10 have tabletop-only tables, 1 is partial (to 0.45 m) and `test_scene_000` has no large table track at all.
+    This likely explains much of the Val→Test matching drop (0.43 → 0.23). Dev underrepresents steep views, so check
+    table fixes on Val.
+  - **Floor estimate (no GT):** the histogram mode of predicted-depth heights in a 0.6 m band around the predicted
+    table gives 0.014 / 0.031 (steep 000 / 001) and 0.002 / 0.007 (shallow 002 / 003), against GT −0.006, always
+    slightly high, which is the safe side for the floor-penetration rule. `scene_segmented.npz` holds object points
+    only, so the floor needs `rgbd/`: a geometry-only rerun for Test, or the z=0 fallback.
+  - **Rerun reproducibility:** `outputs/percep_v2_keep` (geometry + proposals + fuse, intermediates kept) gives the
+    same objects and families as the baseline on `val_scene_000`, with point counts within 0.2–0.8%. The GPU stages are
+    not bit-deterministic. Geometry + proposals take ≈12 min per batch of 4 scenes; fuse ≈1 min per scene on CPU.
+  - **Post-processing control:** `t2p_passthrough` (re-export of the baseline GLBs through `run_method`) scores
+    33.665 on Val, identical per scene. Re-export is score-neutral.
+  - **Table legs pilot (`t2p_table_legs`, 000/001):** the table now matches (`support_complete=True`, one FP fewer),
+    but the scene score drops (28.77→28.42, 22.57→22.10). The evaluator averages object geometry/appearance over
+    *all* matched pairs, the table included, and the slab+legs table scores only 0.27–0.28 (CD 6 cm, F1@1cm
+    0.06–0.10). Collision stays 0 because every matched object still collides. Table matching only pays once
+    snapping/collision resolution earn collision credit (capped by recall, ≈ +3 points per scene).
+  - **Table top (corrected):** the table mesh's *bounding box* top is 4–13 cm above the observed tabletop, but its
+    top *surface* (median of upward-facing samples, central footprint) is within 0.5–2 cm except 005 (+7.7 cm). The
+    box is inflated by geometry above the top: either a top ~3 cm high over ~40% of the area (000, 002) or small
+    central protrusions 4–11 cm tall (003–005), likely tabletop objects baked into the table by generation.
+    Ordinary objects' mesh boxes match their observed boxes within ~1 cm (median top +0.5, bottom −0.4,
+    xy 0.2 cm), so no blanket re-alignment is needed. Cause of the table's mismatch: Fire3D was trained with each
+    object centred in a cube built from its full (amodal) box, but the baseline gives it the *observed* (modal) AABB.
+    For a tabletop-only observation the "object" to complete is a 4 cm slab, so Fire3D generates one (see "How
+    Fire3D is integrated"). (`conditioning_points: 0` means no pre-subsampling, not "no point conditioning".)
+  - **Collision:** nearly every prediction is non-free even where the table matched, so collision stays 0 without
+    snapping and collision resolution.
+  - **Merged groups (most of the 25 low-IoU objects):** the overlapping prediction is 2–4× the GT object's size and
+    covers a cluster. Track labels show the cause: "two blue blocks", "small blue objects", "two small plants".
+    Florence's region-proposal and phrase-grounding tasks return group boxes, SAM2 masks the group, and 3D association
+    absorbs the members into one track.
+  - Two thin plates sit at IoU 0.23–0.24 with the right size; vertical snapping should push them over 0.25.
+- **Known test failure:** `test_release_layout.py::test_clean_student_root_and_media_preflight` fails because `PLAN.md`/`startup.sh` sit in the repo root. Fix it on Dec 9 (move both out of the root).
+
+## Results so far (Val, 10 scenes; updated 2026-12-05 evening)
+| Variant (`outputs/<name>`) | What it does | Val mean | Notes |
+|---|---|---:|---|
+| `t2p_passthrough` | re-export baseline GLBs | **33.665** | control; identical to the baseline per scene |
+| `t2p_table_legs` (pilot, 000/001 only) | add box legs to slab tables | — | 28.77→28.42, 22.57→22.10: the matched table dilutes object means |
+| **`t2p_table_ground`** | ground the table: top → observed tabletop, bottom → estimated floor (affine if it has legs, shift + legs if a slab) | **34.414 (+0.75)** | tables match **10/10** (was 5/10) |
+
+`t2p_table_ground` component means vs control: matching 0.430→0.448, scene geometry 0.572→0.606, object
+geometry 0.197→0.189, scene appearance 0.487→0.483, object appearance 0.159→0.153, collision 0→0.
+Per scene: 000 +1.69, 001 +1.55, 002 +1.41, 003 −0.45, 004 +0.76, **005 −3.99**, 006 +0.51, 007 +0.11, 008 +0.67,
+009 +5.22. Object geometry/appearance dip because the matched table pair now enters their means.
+
+Perception screen (fuse-only, proxy vs the rerun control `percep_v2_keep`: 29 TP / 13 FP):
+- `fuse_group50` (group-mask filter, `min_cover` 0.5): 29 TP / 15 FP, so no gain. Shelved unless a diagnosis
+  shows why the group masks escape the rule.
+
+Code added (all untracked so far): `methods/track2_plus/{__init__,predict,support}.py`,
+`configs/track2_plus/{passthrough,table_legs,table_legs_pilot,table_ground}.json`,
+`scripts/colab/{run_variant,fuse_variant,proxy_matching}.py`, and the `group_mask_filter` option in
+`src/baselines/pi3x_fusion/fuse.py` (off by default).
+
+## How Fire3D is integrated (and its levers)
+Fire3D is only the reconstruction stage; its released weights are used as-is and its own perception model
+(amodal oriented boxes, 6-DoF pose) is **not loaded**.
+1. **Conditioning** (`fire3d_recon/selective_conditioning.py`): for each fused object, `canonical_transform` builds
+   a cube from the *observed* AABB (uniform max extent × 1.1, no rotation). Every point gets DINOv3+AnyUp features
+   averaged over its visible, depth-consistent frames. FPS picks 1024 context points per object, from that object's
+   own points only (`utils/object_cond.py:sample_object_feats`).
+2. **Reconstruct** (`runtime.py`): SS flow → 8³ occupancy → shape flow (HC-VAE 8³×64) → TRELLIS.2 SC-VAE 32³ →
+   mesh at 512 → world via `local_to_world`.
+3. **Texture** (`texture.py`): PBR flow → decode → remesh (band 2.0) → 100k faces, 512² UV bake.
+4. **Export** (`mesh_output.py`): GLBs + manifest.
+
+Training contract (`training/datasets/scene_objects_dataset_*`): object transform = one uniform scale + rotation +
+translation of the object's full box, with small translation/rotation/scale noise. So the baseline's uniform scale
+matches, but its **modal, unrotated box does not**. That explains the slab tables and caps table detail (32³ over a
+1.25 m cube ≈ 4 cm cells).
+
+Levers, in order of cost: (a) Fire3D's inputs (points, instance masks, boxes in `objects.json`); (b) the wrapper
+(transform, seeds, number of samples), which needs a new documented frozen profile (allowed, README lines 103–108);
+(c) post-processing of the GLBs. Retraining is out of scope: only inference weights are available, and there are 4 days.
+Of the Fire3D paper's own limitations, the relevant ones here are segmentation errors passing into generation, the
+single sample (no hypothesis scoring), and independent per-object generation (collisions). Camera pose is not a
+bottleneck here, because the dataset supplies the poses.
+
+## Compute and storage (A100, unlocked)
+- Full inference: ≈13–22 min per scene with `TABLETOP_GPU_LOCK=` (unlocked), about 8 scenes/h at `--jobs 4`.
+  Val ≈1.3 h, Test ≈2.5 h. Needed only for perception/fusion changes.
+- **Post-processing variants need no inference.** `batch_baseline.py` prunes only `rgbd/`, `proposals/` and
+  `intermediates/reconstruction`, so every Val and Test scene keeps its fused `objects/*/points.npz` and baseline GLBs.
+  A variant costs only CPU plus Blender evaluation (≈5 min per scene, in parallel lanes on 12 vCPUs):
+  ≈15–25 min for a full Val ablation, well under an hour for a Test re-export.
+- Fusion-threshold sweeps through `--reuse-stages-from` need `rgbd/`/`proposals/`, which were pruned. A perception-only
+  Val rerun (`--stages geometry proposals fuse`, ≈30% of scene time) restores them. A perception variant that wins
+  the proxy screen still needs full Fire3D inference: Val ≈1.3 h, Test ≈2.5 h.
+- **Disk:** ≈30 GB free on the 113 GB VM. A finished scene is ≈1.4–2 GB before pruning, ≈0.24 GB after. Back up
+  finished outputs to `RNg-ML/mp_final-outputs` during long runs, not only at the end.
+- Disconnect the runtime when idle; it bills hourly.
 
 ## Code structure (summary)
 - `scripts/student/`: supported CLIs.
@@ -49,94 +190,130 @@ The user develops on macOS. The campus Linux GPU will be ready by the end of wee
    - If it is missed or fragmented, no support object is matched, so `support_complete=False` and collision is 0 for that scene.
    - Its cloud has holes under objects (`make_owner`).
 2. **No collision or floor handling anywhere.** Objects are generated independently, and the observed-only AABB means their bottoms often float above or sink into the table.
+   - Confirmed on `dev_scene_000`: collision-free 0.00 even with matching at 0.80.
 3. **No pose refinement.** Placement comes only from the observed-surface AABB: no yaw, no scale fit, no ICP.
 4. **Matching generalizes poorly** (Val 0.43 → Test 0.23). The 25% track-fraction and 100-point minimums drop briefly seen or small objects. Matching recall also multiplies both object-level metrics.
 
 ## Architecture decision
 Build an **unrestricted method package**, `methods/track2_plus/`, run through `run_method.py`. It wraps the unchanged baseline and adds post-processing:
 
-- `predict(scene)` finds or creates the baseline intermediates for `scene.scene_uid`.
-  - It runs `scripts/student/run_baseline.py` as a subprocess under a fixed `--algorithm-name` if they are missing.
+- `predict(scene)` loads the cached baseline outputs for `scene.scene_uid` (pruned scenes keep everything it needs).
+  - If they are missing, it runs `scripts/student/run_baseline.py` as a subprocess under a fixed `--algorithm-name`.
   - It loads the fused points and the textured world meshes, using `baselines.mesh_output.load_textured_meshes` / `DATASET_FROM_GLTF`. Verify the axis convention on the first run.
   - It applies the post-processing modules below and returns `{id: trimesh}`.
-- This leaves the Fire3D frozen profile untouched. Post-processing variants rerun in seconds to minutes per scene, without regenerating meshes.
-- Each module is switched on by a flag in `code/final_config.json`, so every module has a clean on/off ablation.
-- Fusion-threshold changes go through a new perception config plus `--reuse-stages-from`. The fuse stage has no signature lock, so `rgbd/` and `proposals/` are reused. Only Fire3D reruns.
+- This leaves the Fire3D frozen profile untouched. Post-processing variants rerun in minutes per scene, without regenerating meshes.
+- Each module is switched on by a flag in a `configs/track2_plus/<variant>.json` file (selected with
+  `TRACK2_PLUS_CONFIG`; each variant writes to its own `outputs/<name>`), so every module has a clean on/off ablation.
+- **Dev loop split:**
+  - Post-processing is CPU-only (trimesh plus the evaluator's `voxelize` / `collision_free`).
+  - Prototype it on the Mac against 2–3 Val scenes pulled from the HF backup.
+  - Score on Colab: the official renders need the Linux Blender there.
 
-## Week 1 (Nov 5–9): setup + baseline reproduction
-1. On the campus GPU, run the README §1–3 steps in order:
-   - `tools.sh`, then `pytest tests -q`, then download dev/val/test;
-   - `perception.sh`, `reconstruction.sh`, `evaluation.sh`;
-   - set `BLENDER_EXECUTABLE`.
-2. Run the baseline on all 10 Val scenes and about 5 Dev scenes (about 2.5 GPU-hours). Then run `evaluate.py` and `summarize_scores.py`, and check against the reference means.
-3. Start the **full Test baseline run** in the background (20 scenes, about 3 hours). Export, validate and **make the first Kaggle submission early**: there is only one upload per UTC day, and this proves the pipeline end to end.
-4. **Diagnostics notebook/script.** `evaluation/analysis/diagnose.py` reads each `matching.json`/`metrics.json` and reports:
-   - per scene, whether the table was matched and its IoU;
-   - FN/FP counts;
-   - collision witnesses: object–table versus object–object;
-   - how far object bottoms are from the table top.
-   This decides which week-2 item comes first.
-5. Copy `examples/` into `submission/` and start logging AI collaboration from day 1.
+## Sprint schedule (Dec 5–9, times in CT)
+Kaggle allows one upload per UTC day; the quota resets at **18:00 CT**. Slots: Dec 5, 6, 7, 8 at 18:00, plus Dec 9
+18:00–23:59 for emergencies only.
 
-## Week 2 (Nov 10–16): cheap wins (post-processing, reuses baseline meshes)
-Order by the diagnostics. The expected default order is below.
+| When | Work | Exit / Kaggle |
+|---|---|---|
+| **Dec 5 (done)** | Submission ID 59406932 confirmed via the Kaggle API; baseline receipt in `outputs/kaggle/baseline_receipt.json` (backed up). Diagnostics (above). Val perception rerun with intermediates kept (`percep_v2_keep`). Method skeleton + control (33.665). Table grounding (34.414). Proxy scorer calibrated. Group filter screened (no gain). | Slot skipped: no Test-validated variant. |
+| **Dec 5 (evening)** | 1. Diagnose the 005 (−3.99) and 003 (−0.45) regressions under grounding. 2. **Test geometry-only rerun** (GPU idle; `--stages geometry`, keep `rgbd/`) so Test gets the same floor estimate as Val. 3. Back up the new outputs and code to `RNg-ML/mp_final-outputs`. 4. Commit the code (new branch). | — |
+| **Dec 6** | **CPU:** `snap.py` (objects onto the grounded tabletop surface, then the floor rule) and `collide.py` (joint translation to remove voxel collisions, verified with the evaluator's `voxelize`/`collision_free`) on top of `t2p_table_ground`. Tables now match in 10/10 scenes, so collision credit is reachable everywhere. **GPU:** Fire3D amodal-box test: copy the fusion run, set the table's `bbox_world` bottom to the estimated floor, run `--stages fire3d --fusion-run` on the 5 steep Val scenes + 1 shallow; compare its table with `t2p_table_ground`. | If grounding + snap + collide beats 34.41 on Val: Test post-process → `validate_submission` → `export_kaggle` → **upload at 18:00** (pipeline check). |
+| **Dec 7** | **Experimental idea (Fire3D input fidelity):** per object, several box hypotheses (observed vs floor-anchored for the table; optionally yaw from the observed footprint) through the cheap SS stage, each scored against the object's observed points (visible parts only) + the floor constraint; only the best gets shape and texture. Needs a new documented frozen profile and one Fire3D rerun per split (Val ≈1 h, Test ≈2 h). Fallback if it doesn't beat the Dec 6 best: keep post-processing only. | Upload the best Val variant at 18:00. |
+| **Dec 8** | **Freeze** the config with the highest 10-scene Val mean. If it needs Fire3D reruns, start Test inference **first thing** (≈2 h), then post-process. Run `validate_submission`, `export_kaggle` and `check_kaggle_submission` on Val. Run `package_submission` and `kaggle_receipt`. Select the evidence scenes (3 Dev, 3 Val, 3 Test; `preview_outputs` for Test) and write most of `report.tex`: method, controlled ablations, failures and limitations, reproducibility (Colab setup and `startup.sh`), AI collaboration. | **Final upload at 18:00**, and select it on Kaggle. |
+| **Dec 9** | Finish the report. Move `PLAN.md`/`startup.sh` out of the root so `pytest tests -q` passes. Run `project_submission --prepare-hf-results`, upload `results.zip` to a **public** HF results dataset (not the private caches), record the full 40-character commit SHA, build the course ZIP, check that anonymous download works, and upload to the course site **by evening**. | Use the 18:00–23:59 slot only for an emergency re-upload of the *same* frozen method. |
 
-1. **Table / support estimation** (`methods/track2_plus/support.py`)
-   - Fit the dominant horizontal plane with RANSAC on the scene points. Use `scene_segmented.npz` or the lifted `rgbd/`, with the plane normal near +Z.
-   - Take the table top extent as the plane inliers' 2D footprint (convex or oriented box).
-   - If the baseline produced no table-like instance, **synthesize a table mesh**: a top slab, plus legs or a support extrusion down to an estimated floor if floor points are visible. Check against Dev GT AABBs whether the GT table box includes the legs; that drives IoU ≥ 0.25.
-   - Texture it from projected RGB, e.g. the mean color or a projected top texture.
-   - If several table fragments exist, merge them.
-2. **Support snapping** (`snap.py`)
-   - For each foreground object, translate it in Z so its lowest point sits on the table plane + ε (about 3 mm, above the 5 mm grid core rule).
-   - Optionally extend the object box down to the plane, since hidden bottoms are missing.
-   - Keep everything at or above `floor_z - 2mm`.
-3. **Collision resolver** (`collide.py`)
-   - Voxelize all meshes with the evaluator's own `evaluation.local_features.voxelize`.
-   - Find overlaps with `portable_metric.collision_free`.
-   - Iteratively push colliding pairs apart along the minimum-penetration XY direction, or apply a small uniform shrink about the centroid as a fallback. Stop when the check passes.
-   - Using the exact metric code avoids guessing the rule.
-4. **Instance filter tuning** (new perception config + `--reuse-stages-from`)
-   - Sweep `minimum_track_fraction` (0.25 → 0.10/0.15), `minimum_instance_points`, and the NMS IoU on Dev.
-   - Also drop tiny or degenerate extras and table fragments, which raise FP.
-   - Select on Dev, confirm on Val.
+- **Rules:**
+  - Choose the final version by the 10-scene Val mean, never by the Kaggle score. Daily uploads are pipeline checks only.
+  - Use a new `--algorithm-name` per variant.
+  - Back up to HF during long runs, and disconnect the runtime when idle.
 
-Exit criterion: each module ablated on all 10 Val scenes (baseline vs. +module vs. all), with a table in `evaluation/analysis/`. Make a Kaggle submission of the best variant.
+### Hypotheses and their status (each with a controlled Val ablation)
+| # | Hypothesis | Status |
+|---|---|---|
+| A | Support grounding: anchor the table to observed top + estimated floor | **Done: +0.75**, tables 10/10 |
+| B | Snapping + joint collision resolution | **Next (Dec 6)**; collision is 0 everywhere today |
+| C | Fire3D input fidelity: amodal (floor-anchored) boxes + SS-stage hypothesis scoring | Experimental idea (Dec 6 test, Dec 7 full) |
+| D | Group-mask suppression | Tried at `min_cover` 0.5: no proxy gain; shelved pending a diagnosis |
+| E | Visibility-aware track retention | Untested; only matters if the missing small objects are among dropped tracks |
+| F | Mesh-to-points alignment | Shelved: ordinary objects are already within ~1 cm of their observed boxes |
 
-## Week 3 (Nov 17–23): experimental idea → freeze → report
-**Novel-idea candidate (recommended): visibility-aware post-generation alignment.**
-- Fit a similarity transform (uniform scale + translation + yaw) of each Fire3D mesh to its fused observed points.
-  - Use a one-sided observed→mesh Chamfer with a robust loss, constrained by the support plane (the bottom stays on the table) and by non-collision.
-- This targets object geometry (0.20) and AABB-IoU matching directly. It adds no new model and does not touch the frozen Fire3D.
-- Controls: none / translation-only / +scale / +yaw, all on full Val.
-- Fallback idea if alignment doesn't help: PCA-oriented conditioning boxes, which would need a new Fire3D profile.
+Older design notes for D, E and the table/collision modules follow.
 
-Then:
-- **Freeze** the final config, chosen by the highest 10-scene Val mean.
-- Run Test, then:
-  - `validate_submission`;
-  - Val rehearsal with `export_kaggle` and `check_kaggle_submission`;
-  - Test CSV upload, `kaggle_receipt`, `package_submission`.
-- Evidence: choose 3 Dev, 3 Val and 3 Test scenes. Copy the report folders, plus `preview_outputs` for Test.
-- Fill in `report.tex`: method, controlled ablations, failures and limitations, reproducibility, AI collaboration.
+0. **Group-mask suppression (perception; tried, no gain at `min_cover` 0.5).**
+   - In fuse, drop a proposal mask when two or more other masks from the same frame lie mostly inside it and together
+     cover most of its area. Label-free; a tray holding blocks survives because the blocks cover little of it.
+   - It is the ByteTrack/DEVA idea in this setting: unreliable (group) proposals may neither start nor extend tracks.
+   - Fuse-only, so it is screened with the proxy once proposals are kept. Splitting merged tracks creates new objects,
+     so a winner needs full Fire3D inference (Val ≈1.3 h, Test ≈2.5 h).
+   - **Deprioritized by the diagnostics:** SAM2 video propagation (it would propagate the group masks too and does not
+     fix the table) and appearance re-ID (needs DINO features in a new GPU proposals stage).
+1. **Visibility-aware track retention (perception; secondary).** Frustum *and* depth-test (occlusion) visibility,
+   reusing the projection and depth check in `consensus.py:refine`. It helps only if the 24 missing small objects are
+   among the dropped tracks; the kept-proposals rerun answers that.
+   - Today `instance_filter.required_track_frames` keeps a track only if it appears in ≥ max(`minimum_track_views`,
+     ⌈0.25 × 192⌉ = 48) frames. An object that is often occluded or out of view fails this even with good observations.
+   - New rule: support = observed frames ÷ frames in which the track's bbox lies in the camera frustum. Implement it
+     as a new config key in `instance_filter.py`, with the default path byte-identical.
+   - **Cheap screening:** `match_instances` scores only AABB IoU, and Fire3D places each mesh inside the
+     observed-points AABB. So the fused-point AABBs from `objects.json`, scored with `match_instances` against Val GT
+     (`evaluation/analysis/proxy_matching.py`), give a matching proxy without Fire3D. Calibrate the proxy against the
+     baseline's real Val matching first.
+   - **Decision gate (Dec 6 evening):** on the permissive Val run, re-fuse (`--stages fuse --reuse-stages-from`, or
+     filter offline) for: `minimum_track_fraction` {0.25, 0.15, 0.10}; `minimum_instance_points` {100, 50}, swept
+     separately; and the visibility rule. Report precision and recall separately. Only a variant that clearly raises
+     proxy matching without an FP blow-up gets full inference.
+2. **Dedicated table + joint placement (structure and collision).**
+   - `support.py`: RANSAC on the scene points with the normal near +Z. Choose the tabletop by its extent and its
+     position under the objects, not just any horizontal plane. Merge the table fragments, fill holes under objects
+     from the plane plus the boundary, and always export one dedicated support instance (legs/extrusion if the GT
+     table boxes include them; check on Dev).
+   - `collide.py`: optimize small translations of **all** objects together, minimizing displacement from their
+     observed positions, subject to resting on the plane and having no collisions. This avoids pushing objects one at
+     a time. Verify with the evaluator's `voxelize`/`collision_free`, with a small shrink as the fallback.
+3. **Visibility-aware alignment (geometry).**
+   - Fit a similarity transform (translation, then +uniform scale, then +yaw) of each Fire3D mesh to its fused points.
+   - Loss: robust one-sided observed→mesh Chamfer + a placement prior (do not drift far from the observed location)
+     + a collision term, with the bottom kept on the plane. Unobserved parts of the mesh are never penalized.
+   - This targets object geometry (0.20) and AABB-IoU matching. It adds no model and leaves the frozen Fire3D untouched.
+   - Controls: none / translation-only / +scale / +yaw, all on full Val.
 
-## Buffer (Nov 24 – Dec 9)
-- HF dataset upload (private until hand-in, then public), commit-pinned SHA, `project_submission.py` for the course ZIP.
-- Verify anonymous download.
-- Spare daily Kaggle slots in case of reruns.
+### Per-GT failure report (`diagnose.py`)
+For each Val GT object it records:
+- the best-IoU kept prediction;
+- the best-IoU candidate from the permissive run, with that candidate's frame count and point count;
+- predicted instances nearby (duplicates);
+- the center offset and bbox IoU.
+
+Each failure gets one class: never detected/associated; dropped by track fraction; dropped by point minimum; split or
+duplicated; matched but poor geometry; misplaced. These classes tell apart the problems post-processing can fix and
+the ones that need a perception change.
+
+### Kept out (report limitations / future work)
+- Tracklet-graph stitching with DINO embeddings. The current association already forbids merging masks that coexist
+  in a frame and merges reappearances, so the gain is uncertain and fuse.py would need a rewrite.
+- SAM2 video propagation. Proposals use `SAM2ImagePredictor` per frame; propagation means a new proposals stage and
+  full reruns.
+- Confidence-weighted or reprojection-filtered fusion, adaptive voxel size, silhouette-based refinement (Test masks
+  are pruned).
 
 ## Critical files
-- New: `methods/track2_plus/{__init__,predict,support,snap,collide,align}.py`, `configs/track2_plus/*.json`, `evaluation/analysis/diagnose.py`.
+- Written: `methods/track2_plus/{__init__,predict,support}.py`, `configs/track2_plus/*.json` (variant chosen with
+  `TRACK2_PLUS_CONFIG`), `scripts/colab/{run_variant,fuse_variant,proxy_matching}.py`, `group_mask_filter` in
+  `src/baselines/pi3x_fusion/fuse.py` (off by default).
+- Next: `methods/track2_plus/{snap,collide}.py`; a Fire3D box-hypothesis wrapper with its own frozen profile
+  (Dec 7); the final config copied to `submission/code/final_config.json` at packaging.
+- Existing: `scripts/colab/batch_baseline.py` (batch runner; reuse its lane/backup pattern for method runs).
 - Reuse (read-only):
   - `src/track2_io.py` (`load_scene`, `export_scene`)
   - `src/baselines/mesh_output.py` (`load_textured_meshes`, axis constants)
   - `src/baselines/layout.py` (`OutputLayout`, intermediate paths)
+  - `src/baselines/resources.py` (`gpu_lease`, `TABLETOP_GPU_LOCK`)
   - `src/evaluation/local_features.py` (`voxelize`)
   - `src/evaluation/portable_metric.py` (`collision_free`, `bbox_iou`, `PROTOCOL`)
 - Never edit `PROTOCOL`, the renderer settings or the frozen baseline files. New variants always get a new `--algorithm-name` / output root.
 
 ## Verification
-- Unit level: `python -m pytest tests -q` still passes. A small test asserts that the collision resolver output has zero overlaps under `collision_free`, and that every object's min Z ≥ the table plane.
-- Per change: `run_method.py --method methods.track2_plus:predict --scene dev_scene_000`, then `evaluate.py`, then open `index.html` to check the visuals.
+- Unit level: `python -m pytest tests -q` passes, apart from the known root-layout failure until the Dec 9 cleanup. A small test asserts that the collision resolver output has zero overlaps under `collision_free`, and that every object's min Z ≥ the table plane.
+- Per change: `run_method.py --method methods.track2_plus:predict --scene val_scene_000`, then `evaluate.py`, then open `index.html` to check the visuals. The baseline reference point for that scene is 28.77.
 - Selection: `summarize_scores.py --split val` on all 10 scenes for every ablation. Failures stay in the mean.
 - Submission: `check_kaggle_submission.py` on Val before any Test upload, then `validate_submission.py --split test`.
