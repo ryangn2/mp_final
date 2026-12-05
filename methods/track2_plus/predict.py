@@ -14,6 +14,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
 from baselines.mesh_output import load_textured_meshes
+from .clean import clean_meshes
 from .collide import place_objects
 from .support import complete_table, ground_table
 
@@ -32,6 +33,9 @@ def predict(scene):
     entries = [entry for entry, _ in loaded]
     meshes = {entry['instance_id']: mesh for entry, mesh in loaded}
     report = {'config': cfg}
+    if cfg.get('clean', {}).get('enabled'):
+        report['clean_dropped_area'] = {}
+        meshes = clean_meshes(meshes, cfg['clean'], report['clean_dropped_area'])
     if cfg['table_completion']['enabled']:
         rgbd = None
         for algorithm in (cfg.get('depth_algorithm'), cfg['base_algorithm']):

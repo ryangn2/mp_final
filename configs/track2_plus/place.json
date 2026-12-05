@@ -20,6 +20,10 @@
     "top_samples": 200000,
     "top_window_m": 0.05
   },
+  "clean": {
+    "enabled": true,
+    "max_components": 256
+  },
   "placement": {
     "enabled": true,
     "flatten_table_top": true,
