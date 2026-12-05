@@ -14,6 +14,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
 from baselines.mesh_output import load_textured_meshes
+from .collide import place_objects
 from .support import complete_table, ground_table
 
 DEFAULT_CONFIG = ROOT / 'configs/track2_plus/table_legs.json'
@@ -47,6 +48,13 @@ def predict(scene):
             meshes = ground_table(entries, meshes, rgbd, observed, table_cfg, report['table_completion'])
         else:
             meshes = complete_table(entries, meshes, rgbd, table_cfg, report['table_completion'])
+    placement = cfg.get('placement', {})
+    if placement.get('enabled'):
+        table = report.get('table_completion', {})
+        floor = table.get('floor_estimate_m')
+        report['placement'] = {}
+        meshes = place_objects(meshes, table.get('table_id'), table.get('observed_top_m'),
+                               placement['floor_fallback_m'] if floor is None else floor, placement, report['placement'])
     destination = outputs / cfg['name'] / 'reports'
     destination.mkdir(parents=True, exist_ok=True)
     (destination / f'{scene.scene_uid}.json').write_text(json.dumps(report, indent=2, default=float) + '\n')

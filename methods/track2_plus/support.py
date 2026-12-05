@@ -79,11 +79,19 @@ def observed_top(points, cfg):
     return float(np.median(inner[inner[:, 2] >= np.median(inner[:, 2]), 2])) if len(inner) else None
 
 
-def mesh_top(mesh, cfg):
-    """Median height of upward-facing surface samples inside the central footprint."""
+def mesh_top(mesh, cfg, target=None):
+    """Median height of upward-facing surface samples inside the central footprint.
+
+    With top_window_m set, only samples within that distance of the observed top count. Otherwise samples must lie
+    in the mesh's upper half, which picks the protrusions instead of the top when they rise above a thin slab
+    (val_scene_005).
+    """
     samples, faces = trimesh.sample.sample_surface(mesh, cfg['top_samples'], seed=0)
     up = (mesh.face_normals[faces, 2] > 0.9) & central(samples, mesh.bounds, cfg['top_footprint_fraction'])
-    up &= samples[:, 2] > mesh.bounds[:, 2].mean()
+    if cfg.get('top_window_m') is not None and target is not None:
+        up &= np.abs(samples[:, 2] - target) <= cfg['top_window_m']
+    else:
+        up &= samples[:, 2] > mesh.bounds[:, 2].mean()
     return float(np.median(samples[up, 2])) if up.sum() >= 100 else None
 
 
@@ -106,7 +114,7 @@ def ground_table(entries, meshes, rgbd, observed, cfg, report):
     report['floor_estimate_m'] = floor
     floor = (cfg['floor_fallback_m'] if floor is None else floor) + cfg['floor_margin_m']
     target = observed_top(observed[table], cfg) if table in observed else None
-    current = mesh_top(mesh, cfg)
+    current = mesh_top(mesh, cfg, target)
     slab = bool(mesh.extents[2] < cfg['slab_max_height_m'])
     report.update(table_z_range_m=mesh.bounds[:, 2].tolist(), table_thickness_m=float(mesh.extents[2]), slab=slab,
                   observed_top_m=target, mesh_top_m=current)
