@@ -1,7 +1,10 @@
 {
   "name": "t2p_lower75",
   "base_algorithm": "baseline",
-  "depth_algorithm": "percep_v2_keep",
+  "depth_algorithm": [
+    "percep_v2_keep",
+    "geom_test"
+  ],
   "table_completion": {
     "enabled": true,
     "slab_max_height_m": 0.3,
