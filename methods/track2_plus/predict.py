@@ -38,7 +38,8 @@ def predict(scene):
         meshes = clean_meshes(meshes, cfg['clean'], report['clean_dropped_area'])
     if cfg['table_completion']['enabled']:
         rgbd = None
-        for algorithm in (cfg.get('depth_algorithm'), cfg['base_algorithm']):
+        depth = cfg.get('depth_algorithm')  # one name or a list (Val and Test reruns live in different roots)
+        for algorithm in (depth if isinstance(depth, list) else [depth]) + [cfg['base_algorithm']]:
             folder = outputs / algorithm / scene.scene_uid / 'intermediates/perception/rgbd' if algorithm else None
             if folder is not None and folder.is_dir():
                 rgbd = folder
