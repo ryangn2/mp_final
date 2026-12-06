@@ -36,6 +36,30 @@ def flatten_table(mesh, top, margin):
     return trimesh.Trimesh(vertices, mesh.faces, visual=mesh.visual, process=False)
 
 
+def carve_table(meshes, table, top, cfg, report):
+    """Lower the table under each object resting near its top instead of lifting the object.
+
+    Matching is AABB IoU, so a 1 cm lift can cost a small object its match; a local dent leaves the table's box alone.
+    """
+    vertices = meshes[table].vertices.copy()
+    lo, hi = meshes[table].bounds
+    carved = {}
+    for i, mesh in meshes.items():
+        if i == table:
+            continue
+        bottom, center = mesh.bounds[0, 2], mesh.bounds[:, :2].mean(0)
+        if not (np.all((center >= lo[:2]) & (center <= hi[:2])) and abs(bottom - top) <= cfg['carve_max_m']):
+            continue
+        pad = cfg['carve_pad_m']
+        inside = np.all((vertices[:, :2] >= mesh.bounds[0, :2] - pad) & (vertices[:, :2] <= mesh.bounds[1, :2] + pad), 1)
+        inside &= vertices[:, 2] > bottom - cfg['carve_gap_m']
+        inside &= vertices[:, 2] > top - cfg['carve_max_m'] - 0.05  # never touch legs or the underside
+        vertices[inside, 2] = bottom - cfg['carve_gap_m']
+        carved[i] = int(inside.sum())
+    report['carved_vertices'] = carved
+    return {**meshes, table: trimesh.Trimesh(vertices, meshes[table].faces, visual=meshes[table].visual, process=False)}
+
+
 def snap_to_top(meshes, table, top, cfg, report):
     """Rest objects whose bottom lies within snap_max_m of the tabletop on it (plus a small gap)."""
     lo, hi = meshes[table].bounds
@@ -122,6 +146,8 @@ def place_objects(meshes, table, top, floor_z, cfg, report):
             meshes = {**meshes, table: flatten_table(meshes[table], top, cfg['flatten_margin_m'])}
         if cfg.get('snap', True):
             meshes = snap_to_top(meshes, table, top, cfg, report)
+        if cfg.get('carve', False):
+            meshes = carve_table(meshes, table, top, cfg, report)
     if cfg.get('resolve', True):
         rows = [collision_row(i, mesh) for i, mesh in meshes.items()]
         report['invalid_collision'] = {r['id']: r['collision']['status'] for r in rows
