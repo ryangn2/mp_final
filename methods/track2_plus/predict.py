@@ -61,7 +61,7 @@ def predict(scene):
         meshes = place_objects(meshes, table.get('table_id'), table.get('observed_top_m'),
                                placement['floor_fallback_m'] if floor is None else floor, placement, report['placement'])
     if cfg.get('clean', {}).get('repair_invalid'):
-        repaired = {i: repair_invalid(mesh) for i, mesh in meshes.items()}
+        repaired = {i: repair_invalid(mesh, cfg['clean']['max_components']) for i, mesh in meshes.items()}
         meshes = {i: mesh for i, (mesh, _) in repaired.items()}
         report['repaired_components'] = {i: n for i, (_, n) in repaired.items() if n}
     destination = outputs / cfg['name'] / 'reports'

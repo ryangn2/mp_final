@@ -50,19 +50,29 @@ def clean_meshes(meshes, cfg, report):
     return cleaned
 
 
-def repair_invalid(mesh):
-    """Drop the open components whose convex hull fails although they are not planar (as the evaluator judges them).
+def repair_invalid(mesh, max_components):
+    """Make a mesh the evaluator rejects as a collision solid valid again, dropping as little as possible.
 
-    Flattening the table crushes baked-in protrusions into near-flat pieces; Qhull rejects them while the rank test
-    still sees 3D, and one such piece makes the whole mesh an invalid solid (test_scene_003). Returns the mesh and the
-    number of components dropped.
+    Flattening the table welds clamped vertices into new non-manifold edges, so it can split into >512 components
+    again (test_scene_003: 652); those get the fragment drop once more. Open components whose convex hull fails
+    although they are not planar are dropped as well. Returns the mesh and the number of components dropped.
     """
     from scipy.spatial import ConvexHull, QhullError
     from evaluation.local_geometry import _solid_components
 
-    vertices, faces = np.asarray(mesh.vertices, np.float64), np.asarray(mesh.faces)
-    if not _solid_components(dict(vertices=vertices, faces=faces))[1]['invalid_collision_solid']:
+    def info(m):
+        return _solid_components(dict(vertices=np.asarray(m.vertices, np.float64), faces=np.asarray(m.faces)))[1]
+
+    state = info(mesh)
+    if not state['invalid_collision_solid']:
         return mesh, 0
+    if state.get('component_budget_exceeded'):
+        count = state['component_count']
+        mesh = drop_fragments(mesh, max_components)[0]
+        state = info(mesh)
+        if not state['invalid_collision_solid']:
+            return mesh, count - state['component_count']
+    vertices, faces = np.asarray(mesh.vertices, np.float64), np.asarray(mesh.faces)
     valid = mesh.area_faces > 1e-14
     labels = component_labels(vertices, faces[valid])
     _, first, inverse = np.unique(np.round(vertices, 8), axis=0, return_index=True, return_inverse=True)
