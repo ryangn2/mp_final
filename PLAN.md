@@ -101,12 +101,36 @@ The user develops on macOS. GPU work runs on **Google Colab (A100 now, L4 before
   - Two thin plates sit at IoU 0.23–0.24 with the right size; vertical snapping should push them over 0.25.
 - **Known test failure:** `test_release_layout.py::test_clean_student_root_and_media_preflight` fails because `PLAN.md`/`startup.sh` sit in the repo root. Fix it on Dec 9 (move both out of the root).
 
-## Results so far (Val, 10 scenes; updated 2026-12-05 evening)
+## Results so far (Val, 10 scenes; updated 2026-12-05 late evening)
 | Variant (`outputs/<name>`) | What it does | Val mean | Notes |
 |---|---|---:|---|
 | `t2p_passthrough` | re-export baseline GLBs | **33.665** | control; identical to the baseline per scene |
 | `t2p_table_legs` (pilot, 000/001 only) | add box legs to slab tables | — | 28.77→28.42, 22.57→22.10: the matched table dilutes object means |
-| **`t2p_table_ground`** | ground the table: top → observed tabletop, bottom → estimated floor (affine if it has legs, shift + legs if a slab) | **34.414 (+0.75)** | tables match **10/10** (was 5/10) |
+| `t2p_table_ground` | ground the table: top → observed tabletop, bottom → estimated floor (affine if it has legs, shift + legs if a slab) | 34.414 (+0.75) | tables match **10/10** (was 5/10) |
+| `t2p_table_top` | + table top measured within ±5 cm of the observed top (median) | 34.646 | fixes 005 (34.79→37.42) but breaks 009 (35.74→31.90): see "hollow slabs" below |
+| `t2p_clean` | + drop tiny mesh fragments (keep the 256 largest components) | 34.766 | score-neutral alone; makes every object a valid collision solid |
+| `t2p_place` (snap + lift + push ≤3 cm) | + snap objects to the top, resolve collisions by moving objects | — (9/10) | **loses matches**: 000 −6.4, 003 −7.4, 006 −5.5; dropped |
+| `t2p_carve` | + dent the table under objects instead of lifting | — (partial) | no help: the evaluator fills the open table component with its convex hull; stopped |
+| `t2p_lower` | + lower the whole table top under resting objects (≤3 cm), lift/push objects ≤1 cm | 37.861 | collision 0 → 0.244 |
+| **`t2p_lower75`** | `t2p_lower` with the table top as the 75th percentile of up-facing heights | **38.779 (+5.11)** | **best; every Val scene beats the baseline (+1.8 … +8.9)** |
+
+`t2p_lower75` component means vs control: matching 0.430→0.448, scene geometry 0.572→0.723, object geometry
+0.197→0.197, scene appearance 0.487→0.447, object appearance 0.159→0.152, **collision 0→0.244** (cap: recall 0.448).
+Per scene: 000 37.62, 001 25.85, 002 43.36, 003 34.82, 004 50.55, 005 45.81, 006 42.50, 007 37.08, 008 33.22, 009 36.97.
+
+**Findings of the Dec 5 evening session:**
+- **Collision was 0 for a reason unrelated to placement.** 22 of 46 Val baseline meshes (≥1 in every scene) split into
+  513–2015 evaluator components (Fire3D meshes have ~1–4k non-manifold edges; the evaluator joins faces only across
+  edges shared by exactly two faces). >512 components → `invalid_solid` → `collision_ready=False` → C=0 for the whole
+  scene. `clean.py` keeps the 256 largest components (≥98.3% of the area). Test meshes come from the same pipeline.
+- **005 regression:** `mesh_top` kept samples above the mesh's mid-height; with protrusions to 0.87 m over a 0.70–0.76 m
+  slab, it measured 0.81 (protrusions), not the 0.73 top, and shifted the table 7.7 cm down.
+- **Hollow slabs:** generated slab tables are double-walled shells: ~50% of up-facing area is the outer top, ~50% the
+  inner face of the bottom wall (009: 0.71/0.76 m; 008: 0.73/0.76; 006: 0.71/0.75). A median flips between them.
+- **Moving objects costs matches.** Many matches sit just above IoU 0.25; a 5–10 mm lift or 3 cm push loses one
+  (≈ −6 points) while a collision-free object earns ≈ +1.4. Lower the support instead; move objects ≤1 cm.
+- Collision headroom left: recall 0.448 − 0.244 ≈ +2 points; the rest needs better recall.
+- Scene appearance fell 0.487 → 0.447 (007, 009 at ≈0.37 under lowering): unexplained, worth a look.
 
 `t2p_table_ground` component means vs control: matching 0.430→0.448, scene geometry 0.572→0.606, object
 geometry 0.197→0.189, scene appearance 0.487→0.483, object appearance 0.159→0.153, collision 0→0.
@@ -117,10 +141,12 @@ Perception screen (fuse-only, proxy vs the rerun control `percep_v2_keep`: 29 TP
 - `fuse_group50` (group-mask filter, `min_cover` 0.5): 29 TP / 15 FP, so no gain. Shelved unless a diagnosis
   shows why the group masks escape the rule.
 
-Code added (all untracked so far): `methods/track2_plus/{__init__,predict,support}.py`,
-`configs/track2_plus/{passthrough,table_legs,table_legs_pilot,table_ground}.json`,
-`scripts/colab/{run_variant,fuse_variant,proxy_matching}.py`, and the `group_mask_filter` option in
-`src/baselines/pi3x_fusion/fuse.py` (off by default).
+Code (branch `track2-plus`, pushed): `methods/track2_plus/{__init__,predict,support,clean,collide}.py`,
+`configs/track2_plus/*.json`, `scripts/colab/{batch_baseline,run_variant,fuse_variant,proxy_matching}.py`, and the
+`group_mask_filter` option in `src/baselines/pi3x_fusion/fuse.py` (off by default). The VM checks files out from
+`origin/track2-plus` (`git checkout origin/track2-plus -- methods/track2_plus configs/track2_plus`).
+Test floor estimates come from `outputs/geom_test` (Test geometry-only rerun, 20/20, backed up to HF);
+`lower75.json` lists `depth_algorithm: [percep_v2_keep, geom_test]`.
 
 ## How Fire3D is integrated (and its levers)
 Fire3D is only the reconstruction stage; its released weights are used as-is and its own perception model
@@ -216,7 +242,7 @@ Kaggle allows one upload per UTC day; the quota resets at **18:00 CT**. Slots: D
 | When | Work | Exit / Kaggle |
 |---|---|---|
 | **Dec 5 (done)** | Submission ID 59406932 confirmed via the Kaggle API; baseline receipt in `outputs/kaggle/baseline_receipt.json` (backed up). Diagnostics (above). Val perception rerun with intermediates kept (`percep_v2_keep`). Method skeleton + control (33.665). Table grounding (34.414). Proxy scorer calibrated. Group filter screened (no gain). | Slot skipped: no Test-validated variant. |
-| **Dec 5 (evening)** | 1. Diagnose the 005 (−3.99) and 003 (−0.45) regressions under grounding. 2. **Test geometry-only rerun** (GPU idle; `--stages geometry`, keep `rgbd/`) so Test gets the same floor estimate as Val. 3. Back up the new outputs and code to `RNg-ML/mp_final-outputs`. 4. Commit the code (new branch). | — |
+| **Dec 5 (evening, done)** | 005/009 regressions diagnosed and fixed (`top_percentile`). Test geometry-only rerun 20/20 (`geom_test`, backed up). Code committed on `track2-plus`. Found the invalid-solid cause of C=0; `clean` + `lower` placement → **`t2p_lower75` 38.78 on Val**. Test export of `t2p_lower75` started. | Upload `t2p_lower75` Test CSV in the Dec 6 UTC slot (until 18:00 CT Dec 6) once validated, **after the student confirms**. |
 | **Dec 6** | **CPU:** `snap.py` (objects onto the grounded tabletop surface, then the floor rule) and `collide.py` (joint translation to remove voxel collisions, verified with the evaluator's `voxelize`/`collision_free`) on top of `t2p_table_ground`. Tables now match in 10/10 scenes, so collision credit is reachable everywhere. **GPU:** Fire3D amodal-box test: copy the fusion run, set the table's `bbox_world` bottom to the estimated floor, run `--stages fire3d --fusion-run` on the 5 steep Val scenes + 1 shallow; compare its table with `t2p_table_ground`. | If grounding + snap + collide beats 34.41 on Val: Test post-process → `validate_submission` → `export_kaggle` → **upload at 18:00** (pipeline check). |
 | **Dec 7** | **Experimental idea (Fire3D input fidelity):** per object, several box hypotheses (observed vs floor-anchored for the table; optionally yaw from the observed footprint) through the cheap SS stage, each scored against the object's observed points (visible parts only) + the floor constraint; only the best gets shape and texture. Needs a new documented frozen profile and one Fire3D rerun per split (Val ≈1 h, Test ≈2 h). Fallback if it doesn't beat the Dec 6 best: keep post-processing only. | Upload the best Val variant at 18:00. |
 | **Dec 8** | **Freeze** the config with the highest 10-scene Val mean. If it needs Fire3D reruns, start Test inference **first thing** (≈2 h), then post-process. Run `validate_submission`, `export_kaggle` and `check_kaggle_submission` on Val. Run `package_submission` and `kaggle_receipt`. Select the evidence scenes (3 Dev, 3 Val, 3 Test; `preview_outputs` for Test) and write most of `report.tex`: method, controlled ablations, failures and limitations, reproducibility (Colab setup and `startup.sh`), AI collaboration. | **Final upload at 18:00**, and select it on Kaggle. |
@@ -231,7 +257,7 @@ Kaggle allows one upload per UTC day; the quota resets at **18:00 CT**. Slots: D
 | # | Hypothesis | Status |
 |---|---|---|
 | A | Support grounding: anchor the table to observed top + estimated floor | **Done: +0.75**, tables 10/10 |
-| B | Snapping + joint collision resolution | **Next (Dec 6)**; collision is 0 everywhere today |
+| B | Snapping + joint collision resolution | **Done: +4.1 on top of A** (`t2p_lower75` 38.78) via fragment cleanup + table lowering; snapping/large moves hurt |
 | C | Fire3D input fidelity: amodal (floor-anchored) boxes + SS-stage hypothesis scoring | Experimental idea (Dec 6 test, Dec 7 full) |
 | D | Group-mask suppression | Tried at `min_cover` 0.5: no proxy gain; shelved pending a diagnosis |
 | E | Visibility-aware track retention | Untested; only matters if the missing small objects are among dropped tracks |
