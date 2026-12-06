@@ -82,7 +82,8 @@ def observed_top(points, cfg):
 def mesh_top(mesh, cfg, target=None):
     """Median height of upward-facing surface samples inside the central footprint.
 
-    With top_window_m set, only samples within that distance of the observed top count. Otherwise samples must lie
+    With top_window_m set, only samples within that distance of the observed top count; top_percentile replaces the
+    median. Otherwise samples must lie
     in the mesh's upper half, which picks the protrusions instead of the top when they rise above a thin slab
     (val_scene_005).
     """
@@ -92,7 +93,11 @@ def mesh_top(mesh, cfg, target=None):
         up &= np.abs(samples[:, 2] - target) <= cfg['top_window_m']
     else:
         up &= samples[:, 2] > mesh.bounds[:, 2].mean()
-    return float(np.median(samples[up, 2])) if up.sum() >= 100 else None
+    if up.sum() < 100:
+        return None
+    # Generated slabs are hollow shells: the inner face of the bottom wall also faces up and holds about half the
+    # up-facing area, so a median lands on either layer (val_scene_009). A high percentile picks the outer top.
+    return float(np.percentile(samples[up, 2], cfg.get('top_percentile', 50)))
 
 
 def with_vertices(mesh, vertices):
