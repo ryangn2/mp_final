@@ -60,6 +60,26 @@ def carve_table(meshes, table, top, cfg, report):
     return {**meshes, table: trimesh.Trimesh(vertices, meshes[table].faces, visual=meshes[table].visual, process=False)}
 
 
+def table_level(meshes, table, top, cfg, report):
+    """Height to flatten the table to: under every resting object that a lift would cost too much IoU.
+
+    The evaluator replaces an open table component by its convex hull, so local dents do not free an object; the
+    whole top has to come down. Lifting an object by d keeps about (h - d) / (h + d) of its box IoU, so objects with
+    d > lift_fraction * h keep their place and the table drops instead, by at most drop_max_m.
+    """
+    level = top + cfg['flatten_margin_m']
+    lo, hi = meshes[table].bounds
+    for i, mesh in meshes.items():
+        center, (bottom, height) = mesh.bounds[:, :2].mean(0), (mesh.bounds[0, 2], mesh.extents[2])
+        if i == table or not np.all((center >= lo[:2]) & (center <= hi[:2])) or abs(bottom - top) > cfg['carve_max_m']:
+            continue
+        need = bottom - cfg['carve_gap_m']
+        if level - need > cfg['lift_fraction'] * height:
+            level = max(need, top - cfg['drop_max_m'])
+    report['table_level'] = dict(level_m=round(float(level), 4), drop_from_top_m=round(float(top - level), 4))
+    return level
+
+
 def snap_to_top(meshes, table, top, cfg, report):
     """Rest objects whose bottom lies within snap_max_m of the tabletop on it (plus a small gap)."""
     lo, hi = meshes[table].bounds
@@ -142,7 +162,9 @@ def resolve(rows, table, floor_z, cfg, report):
 def place_objects(meshes, table, top, floor_z, cfg, report):
     """Flatten and snap onto the table, resolve collisions, then verify with the evaluator's rule."""
     if table is not None and top is not None:
-        if cfg.get('flatten_table_top', False):
+        if cfg.get('lower_table', False):
+            meshes = {**meshes, table: flatten_table(meshes[table], table_level(meshes, table, top, cfg, report), 0.0)}
+        elif cfg.get('flatten_table_top', False):
             meshes = {**meshes, table: flatten_table(meshes[table], top, cfg['flatten_margin_m'])}
         if cfg.get('snap', True):
             meshes = snap_to_top(meshes, table, top, cfg, report)
