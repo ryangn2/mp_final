@@ -113,6 +113,7 @@ The user develops on macOS. GPU work runs on **Google Colab (A100 now, L4 before
 | `t2p_carve` | + dent the table under objects instead of lifting | — (partial) | no help: the evaluator fills the open table component with its convex hull; stopped |
 | `t2p_lower` | + lower the whole table top under resting objects (≤3 cm), lift/push objects ≤1 cm | 37.861 | collision 0 → 0.244 |
 | **`t2p_lower75`** | `t2p_lower` with the table top as the 75th percentile of up-facing heights | **38.779 (+5.11)** | **best; every Val scene beats the baseline (+1.8 … +8.9)** |
+| **`t2p_final`** (`configs/track2_plus/final.json`) | `t2p_lower75` + repair of evaluator-invalid meshes after placement + floor estimates >0.1 m fall back to z=0 | **38.779** | Val GLBs byte-identical to `t2p_lower75` (both additions are no-ops on Val); they fix test_003 (flattened table split into 652 components) and test_008 (floor estimate 0.217 m). **Current candidate.** |
 
 `t2p_lower75` component means vs control: matching 0.430→0.448, scene geometry 0.572→0.723, object geometry
 0.197→0.197, scene appearance 0.487→0.447, object appearance 0.159→0.152, **collision 0→0.244** (cap: recall 0.448).
@@ -131,6 +132,13 @@ Per scene: 000 37.62, 001 25.85, 002 43.36, 003 34.82, 004 50.55, 005 45.81, 006
   (≈ −6 points) while a collision-free object earns ≈ +1.4. Lower the support instead; move objects ≤1 cm.
 - Collision headroom left: recall 0.448 − 0.244 ≈ +2 points; the rest needs better recall.
 - Scene appearance fell 0.487 → 0.447 (007, 009 at ≈0.37 under lowering): unexplained, worth a look.
+- **Test (`t2p_final`, 2026-12-06 01:20 UTC):** 20/20 exported, `validate_submission` VALID on all 20, every object a
+  complete collision solid under the evaluator's rule. Remaining Test collisions are almost all object–object
+  (38 pairs vs 1 table–object): overlapping/merged-group predictions that the 1 cm move cap leaves alone.
+  CSV: `outputs/kaggle/t2p_final_test.csv`. Upload needs the student's go-ahead.
+- **Next levers (Dec 6):** (1) object–object overlaps: `matching` is instance F1, so dropping a duplicate/group
+  prediction that mostly contains other predictions can raise precision *and* collision credit; screen on Val.
+  (2) the scene-appearance drop under table lowering. (3) recall (perception) for the remaining collision headroom.
 
 `t2p_table_ground` component means vs control: matching 0.430→0.448, scene geometry 0.572→0.606, object
 geometry 0.197→0.189, scene appearance 0.487→0.483, object appearance 0.159→0.153, collision 0→0.
