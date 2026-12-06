@@ -117,6 +117,8 @@ def ground_table(entries, meshes, rgbd, observed, cfg, report):
     mesh = meshes[table]
     floor = estimate_floor(rgbd, mesh.bounds, cfg)
     report['floor_estimate_m'] = floor
+    if floor is not None and floor > cfg.get('floor_max_m', np.inf):  # implausible: steep orbits see little floor
+        report['floor_rejected_m'], floor = floor, None
     floor = (cfg['floor_fallback_m'] if floor is None else floor) + cfg['floor_margin_m']
     target = observed_top(observed[table], cfg) if table in observed else None
     current = mesh_top(mesh, cfg, target)

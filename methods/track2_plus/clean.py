@@ -48,3 +48,40 @@ def clean_meshes(meshes, cfg, report):
         if dropped:
             report[i] = round(dropped, 5)
     return cleaned
+
+
+def repair_invalid(mesh):
+    """Drop the open components whose convex hull fails although they are not planar (as the evaluator judges them).
+
+    Flattening the table crushes baked-in protrusions into near-flat pieces; Qhull rejects them while the rank test
+    still sees 3D, and one such piece makes the whole mesh an invalid solid (test_scene_003). Returns the mesh and the
+    number of components dropped.
+    """
+    from scipy.spatial import ConvexHull, QhullError
+    from evaluation.local_geometry import _solid_components
+
+    vertices, faces = np.asarray(mesh.vertices, np.float64), np.asarray(mesh.faces)
+    if not _solid_components(dict(vertices=vertices, faces=faces))[1]['invalid_collision_solid']:
+        return mesh, 0
+    valid = mesh.area_faces > 1e-14
+    labels = component_labels(vertices, faces[valid])
+    _, first, inverse = np.unique(np.round(vertices, 8), axis=0, return_index=True, return_inverse=True)
+    welded, points_of = inverse.reshape(-1)[faces[valid]], vertices[first]
+    bad = []
+    for label in range(labels.max() + 1):
+        component = welded[labels == label]
+        edges = np.sort(np.vstack([component[:, [0, 1]], component[:, [1, 2]], component[:, [2, 0]]]), axis=1)
+        if np.all(np.unique(edges, axis=0, return_counts=True)[1] == 2):
+            continue
+        points = points_of[np.unique(component)]
+        try:
+            ConvexHull(points)
+        except QhullError:
+            if np.linalg.matrix_rank(points - points.mean(0), tol=1e-8) > 2:
+                bad.append(label)
+    keep = valid.copy()
+    keep[np.flatnonzero(valid)[np.isin(labels, bad)]] = False
+    result = mesh.copy()
+    result.update_faces(keep)
+    result.remove_unreferenced_vertices()
+    return result, len(bad)

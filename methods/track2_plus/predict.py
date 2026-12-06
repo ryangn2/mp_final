@@ -14,7 +14,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
 from baselines.mesh_output import load_textured_meshes
-from .clean import clean_meshes
+from .clean import clean_meshes, repair_invalid
 from .collide import place_objects
 from .support import complete_table, ground_table
 
@@ -60,6 +60,10 @@ def predict(scene):
         report['placement'] = {}
         meshes = place_objects(meshes, table.get('table_id'), table.get('observed_top_m'),
                                placement['floor_fallback_m'] if floor is None else floor, placement, report['placement'])
+    if cfg.get('clean', {}).get('repair_invalid'):
+        repaired = {i: repair_invalid(mesh) for i, mesh in meshes.items()}
+        meshes = {i: mesh for i, (mesh, _) in repaired.items()}
+        report['repaired_components'] = {i: n for i, (_, n) in repaired.items() if n}
     destination = outputs / cfg['name'] / 'reports'
     destination.mkdir(parents=True, exist_ok=True)
     (destination / f'{scene.scene_uid}.json').write_text(json.dumps(report, indent=2, default=float) + '\n')
