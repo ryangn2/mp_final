@@ -21,7 +21,7 @@ Full numeric credit needs 0.75 per metric on both Val and Test. Below 0.75, cred
 
 The user develops on macOS. GPU work runs on **Google Colab (A100 now, L4 before)** through the `colab-mcp` server; see `.claude/CLAUDE.md` for runtime choice, bootstrap and gotchas.
 
-## Status (2026-12-05)
+## Status (2026-12-06)
 - **Done:**
   - Colab environment fully built: perception, Fire3D reconstruction (flash-attn 2.7.3, nvdiffrast, spconv, …) and Blender evaluation.
   - Build cache uploaded to the private HF dataset `RNg-ML/mp_final-colab-cache` (12.3 GB). `startup.sh` restores from it; restore onto a fresh VM takes ≈15 min.
@@ -135,7 +135,11 @@ Per scene: 000 37.62, 001 25.85, 002 43.36, 003 34.82, 004 50.55, 005 45.81, 006
 - **Test (`t2p_final`, 2026-12-06 01:20 UTC):** 20/20 exported, `validate_submission` VALID on all 20, every object a
   complete collision solid under the evaluator's rule. Remaining Test collisions are almost all object–object
   (38 pairs vs 1 table–object): overlapping/merged-group predictions that the 1 cm move cap leaves alone.
-  CSV: `outputs/kaggle/t2p_final_test.csv`. Upload needs the student's go-ahead.
+  CSV: `outputs/kaggle/t2p_final_test.csv`, exported on the L4 (the A100 VM was lost mid-export): 141,874,400 bytes,
+  SHA-256 `5176668c0177031dd5e58d7d3a11b891ef7815ff9a4e2b7f35dfa245b41b5f58`, 40,960 unique Test IDs.
+- **Kaggle `t2p_final` upload (2026-12-06 04:19 UTC, student-authorized): public 26.78335** (baseline 25.16264,
+  +1.62). Submission ID **59422039**; receipt `outputs/kaggle/t2p_final_receipt.json` (CSV + receipt backed up to
+  HF). The Test gain is much smaller than on Val (+5.11); the final pick still goes by the Val mean.
 - **Next levers (Dec 6):** (1) object–object overlaps: `matching` is instance F1, so dropping a duplicate/group
   prediction that mostly contains other predictions can raise precision *and* collision credit; screen on Val.
   (2) the scene-appearance drop under table lowering. (3) recall (perception) for the remaining collision headroom.
@@ -250,7 +254,7 @@ Kaggle allows one upload per UTC day; the quota resets at **18:00 CT**. Slots: D
 | When | Work | Exit / Kaggle |
 |---|---|---|
 | **Dec 5 (done)** | Submission ID 59406932 confirmed via the Kaggle API; baseline receipt in `outputs/kaggle/baseline_receipt.json` (backed up). Diagnostics (above). Val perception rerun with intermediates kept (`percep_v2_keep`). Method skeleton + control (33.665). Table grounding (34.414). Proxy scorer calibrated. Group filter screened (no gain). | Slot skipped: no Test-validated variant. |
-| **Dec 5 (evening, done)** | 005/009 regressions diagnosed and fixed (`top_percentile`). Test geometry-only rerun 20/20 (`geom_test`, backed up). Code committed on `track2-plus`. Found the invalid-solid cause of C=0; `clean` + `lower` placement → **`t2p_lower75` 38.78 on Val**. Test export of `t2p_lower75` started. | Upload `t2p_lower75` Test CSV in the Dec 6 UTC slot (until 18:00 CT Dec 6) once validated, **after the student confirms**. |
+| **Dec 5 (evening, done)** | 005/009 regressions diagnosed and fixed (`top_percentile`). Test geometry-only rerun 20/20 (`geom_test`, backed up). Code committed on `track2-plus`. Found the invalid-solid cause of C=0; `clean` + `lower` placement → **`t2p_lower75` 38.78 on Val**. Test export of `t2p_lower75` started. | Uploaded `t2p_final` (= `t2p_lower75` + repair/floor clamp) in the Dec 6 UTC slot: **26.78335** (ID 59422039). Next slot opens 18:00 CT Dec 6. |
 | **Dec 6** | **CPU:** `snap.py` (objects onto the grounded tabletop surface, then the floor rule) and `collide.py` (joint translation to remove voxel collisions, verified with the evaluator's `voxelize`/`collision_free`) on top of `t2p_table_ground`. Tables now match in 10/10 scenes, so collision credit is reachable everywhere. **GPU:** Fire3D amodal-box test: copy the fusion run, set the table's `bbox_world` bottom to the estimated floor, run `--stages fire3d --fusion-run` on the 5 steep Val scenes + 1 shallow; compare its table with `t2p_table_ground`. | If grounding + snap + collide beats 34.41 on Val: Test post-process → `validate_submission` → `export_kaggle` → **upload at 18:00** (pipeline check). |
 | **Dec 7** | **Experimental idea (Fire3D input fidelity):** per object, several box hypotheses (observed vs floor-anchored for the table; optionally yaw from the observed footprint) through the cheap SS stage, each scored against the object's observed points (visible parts only) + the floor constraint; only the best gets shape and texture. Needs a new documented frozen profile and one Fire3D rerun per split (Val ≈1 h, Test ≈2 h). Fallback if it doesn't beat the Dec 6 best: keep post-processing only. | Upload the best Val variant at 18:00. |
 | **Dec 8** | **Freeze** the config with the highest 10-scene Val mean. If it needs Fire3D reruns, start Test inference **first thing** (≈2 h), then post-process. Run `validate_submission`, `export_kaggle` and `check_kaggle_submission` on Val. Run `package_submission` and `kaggle_receipt`. Select the evidence scenes (3 Dev, 3 Val, 3 Test; `preview_outputs` for Test) and write most of `report.tex`: method, controlled ablations, failures and limitations, reproducibility (Colab setup and `startup.sh`), AI collaboration. | **Final upload at 18:00**, and select it on Kaggle. |
