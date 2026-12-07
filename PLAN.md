@@ -173,6 +173,18 @@ Per scene: 000 37.62, 001 25.85, 002 43.36, 003 34.82, 004 50.55, 005 45.81, 006
     (117,248,215 B; backed up to HF). `drop_nested` fired 24× on Test vs 6× on Val, so its Val-derived rule likely
     drops matched Test predictions (e.g. real objects inside containers). Report it as a failure; per the handout the
     final pick still goes by Val mean, so **`t2p_final3` is frozen** (student, Dec 7), with no tuning on Test feedback.
+  - **Final Val run of `t2p_final3` (Dec 7, end to end from the baseline GLBs, depth from the new `geom_val`
+    geometry-only rerun, backed up): 40.057** (screen 40.024; differences come from GPU-nondeterministic floor
+    estimates). Means: matching 0.471, scene geometry 0.723, object geometry 0.197, scene appearance 0.446, object
+    appearance 0.152, collision 0.325. Per scene: 000 37.62, 001 25.85, 002 43.37, 003 37.72, 004 50.87, 005 48.82,
+    006 42.50, 007 40.30, 008 33.22, 009 40.30. Summary: `outputs/t2p_final3/val_summary.json` (HF backup).
+  - **Dev evidence (Dec 7, L4):** baseline on `dev_scene_000–002` (rgbd kept; backed up without reconstruction
+    intermediates), then `t2p_final3`: 000 54.91→64.15, 001 64.59→68.03, 002 52.09→54.13 (collision 0→0.8/0.8/0.6).
+    But **`drop_nested` misfires on Dev**: of 4 drops, 1 removed an FP (000); in 001 the fragment branch (ratio 15.7)
+    deleted a matched object inside a larger one; in 002 a dropped "group" was itself matched (−1 TP) and another
+    drop swapped which prediction matched. Matching F1 fell in 001 (1.00→0.89) and 002 (0.80→0.75). With Test's
+    −1.14, this says the 7-pair Val rule does not generalize: a report failure case. Selection stays by Val mean.
+  - GPU note: six concurrent geometry/baseline runs OOM the 22 GB L4 at load (≈3.5 GB each); keep ≤4 lanes.
   - Note: `percep_v2_keep` (Val depth) is not in the HF backup, so `t2p_final` cannot be re-run from the baseline on
     Val; Val screens chain on the `t2p_final` GLBs instead.
 - **Next levers (Dec 6):** (1) object–object overlaps: `matching` is instance F1, so dropping a duplicate/group
