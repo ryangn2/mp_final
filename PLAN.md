@@ -21,7 +21,7 @@ Full numeric credit needs 0.75 per metric on both Val and Test. Below 0.75, cred
 
 The user develops on macOS. GPU work runs on **Google Colab (A100 now, L4 before)** through the `colab-mcp` server; see `.claude/CLAUDE.md` for runtime choice, bootstrap and gotchas.
 
-## Status (2026-12-06)
+## Status (2026-12-07)
 - **Done:**
   - Colab environment fully built: perception, Fire3D reconstruction (flash-attn 2.7.3, nvdiffrast, spconv, …) and Blender evaluation.
   - Build cache uploaded to the private HF dataset `RNg-ML/mp_final-colab-cache` (12.3 GB). `startup.sh` restores from it; restore onto a fresh VM takes ≈15 min.
@@ -140,6 +140,41 @@ Per scene: 000 37.62, 001 25.85, 002 43.36, 003 34.82, 004 50.55, 005 45.81, 006
 - **Kaggle `t2p_final` upload (2026-12-06 04:19 UTC, student-authorized): public 26.78335** (baseline 25.16264,
   +1.62). Submission ID **59422039**; receipt `outputs/kaggle/t2p_final_receipt.json` (CSV + receipt backed up to
   HF). The Test gain is much smaller than on Val (+5.11); the final pick still goes by the Val mean.
+- **Why Test gained only +1.62 (diagnosed Dec 6 evening, `scripts/colab/audit_csv.py`, prediction-only):**
+  - The Kaggle score averages all 20 Test scenes (handout: "no separate hidden subset"), so this is not subset noise.
+  - The export is sound: decoding the uploaded CSV gives every collision record `complete` (no 600 s timeouts;
+    baseline voxelization took 5–36 s per scene) in 19 of 20 scenes, and the table candidate reaches the floor in all 19.
+  - **Collision credit collapsed on Test.** Non-table predictions that are collision-free: Val 64% (23/36), Test
+    26% (19/72); object–object colliding pairs per scene: 0.8 vs 1.75. With lower Test recall too, the C gain is
+    ≈+0.5 points instead of Val's +2.4.
+  - The Test collisions are **nested predictions**: 30 of 38 object pairs have one box ≥50% inside the other (20 at
+    ≥80%): a merged-group mesh around a member, or a tiny part inside an object (volume ratio 27–362). On Val GT, in
+    6 of 7 nested pairs the smaller box matched and the larger (group, ratio 1.7–5.6) did not; the exception was a
+    part 13× smaller than a matched object.
+  - **`test_scene_019`: a 4.2 × 4.2 × 0.12 m floor detection** (obj 6). It exceeds the evaluator's 1M voxel-run
+    budget (all objects `budget_exceeded` → C = 0, in the baseline too), wins `find_table` over the real tabletop
+    (obj 2, z 0.71–0.76, never grounded), is a false positive, and dominates the 100k scene samples. Only scene with
+    such an object (Val max xy extent 1.26 m).
+  - Fixes (Dec 6 night): `drop_floor` (support.py: drop meshes > 2.5 m wide and < 0.3 m tall; no-op on Val) and
+    `drop_nested` (nested.py: for colliding pairs with containment ≥ 0.5, drop the larger box if the volume ratio
+    ≤ 8, else the smaller). Configs `final2.json` (+floor), `final3.json` (+floor +nested), Val screen
+    `nested_screen.json` (nested drop on the `t2p_final` GLBs, which equals `final3` on Val since `drop_floor` is a
+    no-op there).
+  - **Val screen (`nested_screen`, full evaluator, 10 scenes): 38.779 → 40.024 (+1.25).** 003 +2.89, 005 +3.01,
+    007 +3.22, 009 +3.33; the other 6 scenes are unchanged, and none regress. Gains come from matching +0.023
+    (precision) and collision +0.081; geometry and appearance are flat (scene geometry −0.001). All 6 dropped Val
+    predictions were unmatched. The `t2p_nested` Val outputs were lost with a recycled VM before backup (re-run
+    ≈25 min if the report needs them).
+  - **Test `t2p_final3` (Dec 7):** 019 drops the floor patch and grounds the real table (obj 2, z 0.085–0.742);
+    24 nested predictions dropped across 17 scenes; non-table predictions free (pre-export check) 19/72 → 43/48.
+    Outputs backed up to HF `outputs/t2p_final3`.
+  - **Kaggle `t2p_final3` upload (2026-12-07 22:13 UTC, student-authorized): public 25.64205**, *below*
+    `t2p_final` (26.78335) despite Val +1.25. Submission ID **59511990**, CSV SHA-256 `db06231f…577d`
+    (117,248,215 B; backed up to HF). `drop_nested` fired 24× on Test vs 6× on Val, so its Val-derived rule likely
+    drops matched Test predictions (e.g. real objects inside containers). Report it as a failure; per the handout the
+    final pick still goes by Val mean, so **`t2p_final3` is frozen** (student, Dec 7), with no tuning on Test feedback.
+  - Note: `percep_v2_keep` (Val depth) is not in the HF backup, so `t2p_final` cannot be re-run from the baseline on
+    Val; Val screens chain on the `t2p_final` GLBs instead.
 - **Next levers (Dec 6):** (1) object–object overlaps: `matching` is instance F1, so dropping a duplicate/group
   prediction that mostly contains other predictions can raise precision *and* collision credit; screen on Val.
   (2) the scene-appearance drop under table lowering. (3) recall (perception) for the remaining collision headroom.

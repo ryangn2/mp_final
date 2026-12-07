@@ -3,6 +3,7 @@
   "base_algorithm": "baseline",
   "depth_algorithm": [
     "percep_v2_keep",
+    "geom_val",
     "geom_test"
   ],
   "drop_floor": {
