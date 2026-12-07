@@ -8,6 +8,19 @@ import numpy as np
 import trimesh
 
 
+def drop_floor_patches(entries, meshes, cfg, report):
+    """Remove floor detections: meshes wider than any table and thinner than one.
+
+    GT never contains the floor. A floor patch (test_scene_019: 4.2 x 4.2 x 0.12 m) is a false positive, takes most of
+    the scene's surface samples, exceeds the evaluator's voxel-run budget (zeroing collision for the scene) and wins
+    find_table over the real tabletop.
+    """
+    dropped = [i for i, mesh in meshes.items()
+               if mesh.extents[:2].max() > cfg['min_extent_m'] and mesh.extents[2] < cfg['max_height_m']]
+    report['dropped'] = {i: np.round(meshes[i].extents, 3).tolist() for i in dropped}
+    return [e for e in entries if e['instance_id'] not in dropped], {i: m for i, m in meshes.items() if i not in dropped}
+
+
 def find_table(entries, meshes, min_extent=0.6):
     """Return the ID of the widest mesh labelled table, else the widest mesh overall."""
     def width(i):

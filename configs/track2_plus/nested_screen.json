@@ -1,0 +1,12 @@
+{
+  "name": "t2p_nested",
+  "base_algorithm": "t2p_final",
+  "table_completion": {
+    "enabled": false
+  },
+  "drop_nested": {
+    "enabled": true,
+    "min_contain": 0.5,
+    "group_max_ratio": 8
+  }
+}
