@@ -199,6 +199,20 @@ Per scene: 000 37.62, 001 25.85, 002 43.36, 003 34.82, 004 50.55, 005 45.81, 006
     `drop_nested` costs −1.87 and `drop_floor` gains +0.73 (vs `t2p_final` 26.78). Test census: 23 of the 24 drops
     reproduced, 7 via the fragment branch at ratios 10.6–362, 11 of 23 do not free the partner on their own.
     By the handout's Val rule the final stays `t2p_final3` (Val 40.06 vs 38.81) unless the student decides otherwise.
+  - **Ideas C and E (Dec 8 evening; student asked to explore C and E and to see a novelty pitch first).** Fresh Val
+    perception with intermediates kept (`percep_keep2`, backed up without rgbd/proposals).
+    - **E, visibility-aware retention (falsified):** opt-in `visibility_track_fraction` in fuse (frustum + predicted-
+      depth occlusion test). Proxy (`proxy_matching.py`, 10 Val scenes): control 28 TP/13 FP (F1 0.488); vis50 and
+      vis30 identical to control; frac15 33/17 (0.532); frac10 33/22 (0.515); pts50 = control. Diagnosis: every
+      object frac15 rescues is in view and unoccluded in all 192 frames, seen by the detector in only 29–47, so the
+      bottleneck is per-frame detection recall, not visibility.
+    - **`t2p_rescue` (frac15, add-only):** Fire3D only on the rescued tracks (`scripts/colab/rescue_tracks.py`,
+      10 objects in 6 scenes), appended to the baseline scenes, then final3 post-processing. **Val 41.117 vs 40.057**
+      (+1.06; TP 25→27, FP 6→6; 002 +7.09, 003 +4.25, 001 −0.41, 008 −0.36). New Val best, so by the Val rule it
+      becomes final once Test is done: Test perception (`percep_test15`) + rescue + export started 23:50 UTC.
+    - **C, amodal table box (negative):** table-only Fire3D with the observed box (`t2p_tctrl`, Val 40.269) vs the
+      box lowered to the floor estimate (`t2p_tamodal`, 38.953): −1.32, scene geometry 0.726→0.672; the generated
+      tables grow tall but wrong. Regenerating the table alone moves 000 by +2.0, so C needs its own control.
   - GPU note: six concurrent geometry/baseline runs OOM the 22 GB L4 at load (≈3.5 GB each); keep ≤4 lanes.
   - Note: `percep_v2_keep` (Val depth) is not in the HF backup, so `t2p_final` cannot be re-run from the baseline on
     Val; Val screens chain on the `t2p_final` GLBs instead.
