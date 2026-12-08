@@ -21,7 +21,7 @@ Full numeric credit needs 0.75 per metric on both Val and Test. Below 0.75, cred
 
 The user develops on macOS. GPU work runs on **Google Colab (A100 now, L4 before)** through the `colab-mcp` server; see `.claude/CLAUDE.md` for runtime choice, bootstrap and gotchas.
 
-## Status (2026-12-07)
+## Status (2026-12-08)
 - **Done:**
   - Colab environment fully built: perception, Fire3D reconstruction (flash-attn 2.7.3, nvdiffrast, spconv, …) and Blender evaluation.
   - Build cache uploaded to the private HF dataset `RNg-ML/mp_final-colab-cache` (12.3 GB). `startup.sh` restores from it; restore onto a fresh VM takes ≈15 min.
@@ -184,6 +184,21 @@ Per scene: 000 37.62, 001 25.85, 002 43.36, 003 34.82, 004 50.55, 005 45.81, 006
     deleted a matched object inside a larger one; in 002 a dropped "group" was itself matched (−1 TP) and another
     drop swapped which prediction matched. Matching F1 fell in 001 (1.00→0.89) and 002 (0.80→0.75). With Test's
     −1.14, this says the 7-pair Val rule does not generalize: a report failure case. Selection stays by Val mean.
+  - **`drop_nested` diagnosis (Dec 8; student chose "diagnose + report", final3 stays frozen):** controlled ablation
+    `t2p_final2` (= final3 without `drop_nested`, same baseline GLBs and `geom_val` depth): Val **38.812** vs 40.057
+    (+1.25 from 4 scenes: 003 +2.89, 005 +3.01, 007 +3.22, 009 +3.33); Dev 000 61.55→64.15 (+2.59), 001 71.68→68.03
+    (−3.65), 002 54.79→54.13 (−0.66). Census (`scripts/colab/nested_audit.py`, `outputs/nested_audit/`) of all
+    colliding non-table pairs before the drop: Val 8 pairs, every one with an FP member (6 group boxes, 1 fragment,
+    1 both-FP), **zero pairs of two distinct GT objects**; Dev 4 pairs = 2 duplicates of one GT (correct drops; the
+    partner takes over the match, so "1 FP removed" above undercounted) + 2 pairs of distinct GT objects (wrong drops).
+    Threshold sweep: Val 5/0 for ratio 4–12; Dev 2 correct/2 wrong at every ratio for min_contain ≤ 0.7 and 0/2 at
+    ≥ 0.8 (TP pairs nest tighter than duplicates). Verdict: flawed premise, not tuning; predicted categories are all
+    `unknown`, so no label cue exists. Report subsection + `figures/nested_census.pdf`.
+  - **Kaggle `t2p_final2` (2026-12-08 19:25 UTC, student-authorized diagnostic): public 27.51488**, ID 59562943, CSV
+    SHA-256 `89c3462a…74e6` (141,146,419 B; receipt `outputs/kaggle/t2p_final2_receipt.json`, backed up). So on Test
+    `drop_nested` costs −1.87 and `drop_floor` gains +0.73 (vs `t2p_final` 26.78). Test census: 23 of the 24 drops
+    reproduced, 7 via the fragment branch at ratios 10.6–362, 11 of 23 do not free the partner on their own.
+    By the handout's Val rule the final stays `t2p_final3` (Val 40.06 vs 38.81) unless the student decides otherwise.
   - GPU note: six concurrent geometry/baseline runs OOM the 22 GB L4 at load (≈3.5 GB each); keep ≤4 lanes.
   - Note: `percep_v2_keep` (Val depth) is not in the HF backup, so `t2p_final` cannot be re-run from the baseline on
     Val; Val screens chain on the `t2p_final` GLBs instead.

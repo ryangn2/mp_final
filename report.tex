@@ -98,7 +98,8 @@ Variant & Change (cumulative) & Val mean \\\midrule
 \texttt{t2p\_lower75} & top = 75th percentile of up-facing heights & 38.779 \\
 \texttt{t2p\_final} & + repair after flattening, floor clamp (no-ops on Val) & 38.779 \\
 \texttt{t2p\_nested} (screen) & + nested-prediction removal & 40.024 \\
-\textbf{\texttt{t2p\_final3}} & + floor-patch removal (no-op on Val); end-to-end rerun & \textbf{40.057} \\\midrule
+\textbf{\texttt{t2p\_final3}} & + floor-patch removal (no-op on Val); end-to-end rerun & \textbf{40.057} \\
+\texttt{t2p\_final2} & final3 minus nested removal (same rerun) & 38.812 \\\midrule
 \texttt{t2p\_place} & snap + lift + push objects $\leq$3 cm & loses matches (000 $-$6.4, 003 $-$7.4) \\
 \texttt{t2p\_carve} & dent the table under objects & no gain (evaluator convex-hulls open parts) \\
 \texttt{t2p\_table\_legs} (000/001) & add legs to slab tables only & 28.77$\to$28.42, 22.57$\to$22.10 \\
@@ -114,7 +115,8 @@ the matched table enters the object geometry/appearance averages. Collision cred
 removed and the support is lowered (0 $\to$ 0.244, then 0.325 with nested removal); it is capped by recall.
 
 \paragraph{Test (Kaggle, prediction-only).} Baseline 25.16264 (submission 59406932); \texttt{t2p\_final} 26.78335
-(59422039); \textbf{final \texttt{t2p\_final3} 25.64205 (59511990)}. The final method was selected by the Val mean
+(59422039); \textbf{final \texttt{t2p\_final3} 25.64205 (59511990)}; diagnostic ablation \texttt{t2p\_final2}
+(\texttt{t2p\_final3} without nested removal) 27.51488 (59562943). The final method was selected by the Val mean
 as required, not by these scores.
 
 \section{Analysis and visualization}
@@ -138,15 +140,55 @@ Test & \todo{} & \todo{} & \todo{} \\
 version only +0.5. A prediction-only audit of the uploaded CSV (\path{scripts/colab/audit_csv.py}) showed that the
 export is sound (all collision records complete), but that collision credit collapsed on Test: 26\% of non-table
 predictions were collision-free versus 64\% on Val, mostly because of nested predictions. Nested-prediction removal
-was derived from 7 nested pairs on Val GT; it fired 6 times on Val (all unmatched predictions) but 24 times on Test,
-and the Test score fell from 26.78 to 25.64. Our hypothesis is that Test contains more genuine nesting (objects in
-containers, stacked parts) where the larger box is a real object; we did not tune on Test feedback.
-The three Dev evidence scenes confirm this without Test labels: all three improve (54.91$\to$64.15,
-64.59$\to$68.03, 52.09$\to$54.13, collision 0$\to$0.6--0.8), but of the rule's four Dev drops only one removed a
-false positive. In \texttt{dev\_scene\_001} the fragment branch (volume ratio 15.7) deleted a matched object lying
-inside a larger one, and in \texttt{dev\_scene\_002} a dropped ``group'' was itself a matched object, lowering
-matching F1 from 1.00 to 0.89 and 0.80 to 0.75. Seven Val pairs were too few to fit a two-branch rule.
+targets exactly these pairs, but it is also the one step whose Val gain did not transfer (below).
 Steep camera orbits (10/20 Test) leave many small objects unseen, which also lowers recall.
+
+\paragraph{Why nested-prediction removal fails.} This step is our own addition (Dec 7; it is in neither the course
+baseline nor \texttt{t2p\_final}). We isolated it with \texttt{t2p\_final2}, the final configuration without it, run
+on the same baseline meshes and depth (Table~\ref{tab:nested}), and audited every colliding non-table pair before the
+drop with \path{scripts/colab/nested_audit.py} (Figure~\ref{fig:nested}).
+\begin{table}[h]\centering\small
+\begin{tabular}{lrrr}\toprule
+ & without (\texttt{t2p\_final2}) & with (\texttt{t2p\_final3}) & drops: correct / wrong \\\midrule
+Val mean (10 scenes) & 38.81 & 40.06 (+1.25) & 5 / 0 \\
+\texttt{dev\_scene\_000} & 61.55 & 64.15 (+2.59) & 1 / 0 \\
+\texttt{dev\_scene\_001} & 71.68 & 68.03 ($-$3.65) & 0 / 1 \\
+\texttt{dev\_scene\_002} & 54.79 & 54.13 ($-$0.66) & 1 / 1 \\
+Kaggle Test (20 scenes) & 27.51 & 25.64 ($-$1.87) & 24 drops, unlabeled \\\bottomrule
+\end{tabular}
+\caption{Controlled effect of nested-prediction removal. A drop is correct if the dropped prediction was unmatched,
+or was a duplicate whose partner takes over the same GT match.}\label{tab:nested}
+\end{table}
+\begin{figure}[h]\centering
+\includegraphics[width=\linewidth]{figures/nested_census.pdf}
+\caption{All colliding non-table prediction pairs on Val and the three Dev scenes, in the rule's two features. The
+rule ignores pairs below the dashed line and drops the larger box left of the dotted line, the smaller one right of it.
+Val held no pair of two distinct GT objects; both Dev failures are such pairs, inside the region where Val's
+correct drops lie.}\label{fig:nested}
+\end{figure}
+The failure is in the premise, not the thresholds. The rule assumes that when two boxes nest and collide, one
+prediction is redundant: a group box around its member, a fragment, or a duplicate. That held for all 8 colliding
+pairs on Val, so the step looked perfect there (5/5 drops of unmatched predictions, all in 4 scenes, +2.9 to +3.3
+each). But Val contained \emph{no} pair of two distinct GT objects, so it could not test the premise. Dev has two:
+an object lying inside a larger matched object (\texttt{dev\_scene\_001}, containment 1.0, volume ratio 15.7) and two
+real objects whose boxes overlap 85\% (\texttt{dev\_scene\_002}, ratio 2.8). Either branch of the rule then deletes a
+true positive. Its other two Dev drops were genuine duplicates of one GT object, which the rule handles correctly.
+AABB containment and volume ratio cannot tell these cases apart, and our predictions carry no category label
+(every instance is \texttt{unknown}), so no other cue was available. A sweep of both thresholds on the audited
+pairs ($\texttt{min\_contain}\in\{0.5,\dots,0.9\}$, ratio threshold $\in\{1.5,\dots,32,\infty\}$) confirms this. Val is
+error-free for any ratio threshold between 4 and 12. Dev keeps 2 correct and 2 wrong drops for every ratio
+threshold at $\texttt{min\_contain}\le0.7$, and keeps only the wrong ones at $\ge0.8$, because the true-positive
+pairs nest \emph{more} tightly than the duplicates. No setting removes the Dev errors while keeping a useful drop.
+The scoring also makes errors costly: in \texttt{dev\_scene\_001} the drop frees the remaining object (collision
++0.20) but loses one of five matches (matching $-$0.11, object geometry $-$0.09, object appearance $-$0.11), a net
+$-$3.65 points, while a correct drop gains about +2.6 to +3.3. On Test the rule fired 24 times in 20 scenes, often outside the Val range: 7 of the 23 drops our audit
+reproduces take the fragment branch at volume ratios of 10.6--362 (three predictions inside one box in
+\texttt{test\_scene\_012}), and in 11 of 23 removing the victim alone does not free its partner. The Kaggle ablation
+confirms the harm: removing only this step raises the Test score from 25.64 to 27.51, while floor-patch removal, the
+other step new in \texttt{t2p\_final3}, accounts for +0.73 over \texttt{t2p\_final}. A sound version would need identity evidence (multi-view mask
+consistency, labels, or mesh rather than box containment) and a check that each drop frees a matched object. Seven
+Val pairs were too few to show this; following the handout, the final method is still the Val-best
+\texttt{t2p\_final3}.
 
 \paragraph{Other limitations.} Object geometry and appearance are unchanged (we do not modify Fire3D); scene
 appearance drops 0.487 $\to$ 0.446 under table lowering (unexplained, 007/009 most). Legs are boxes, not the true
