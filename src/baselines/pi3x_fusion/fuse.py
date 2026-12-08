@@ -8,7 +8,7 @@ from scipy.ndimage import binary_erosion
 from scipy.optimize import linear_sum_assignment
 from scipy.spatial import cKDTree
 from .common import context, read_json, read_masks, sha256, stage_args, world_points, write_json, write_ply
-from .instance_filter import required_track_frames,nms_instances
+from .instance_filter import keeps_track,required_track_frames,nms_instances
 
 
 def family(label):
@@ -70,7 +70,7 @@ def update_track(track, candidate, frame_index, voxel):
         track['family'] = candidate['family']
 
 
-def associate_frames(observations, settings):
+def associate_frames(observations, settings, cameras=None):
     tracks, associations = [], []
     for frame in observations:
         proposals = frame['proposals']
@@ -121,7 +121,8 @@ def associate_frames(observations, settings):
             tracks[a]['bbox'] = np.stack([np.minimum(tracks[a]['bbox'][0], tracks[b]['bbox'][0]),
                                           np.maximum(tracks[a]['bbox'][1], tracks[b]['bbox'][1])])
     minimum_frames=required_track_frames(settings,len({frame['frame_index'] for frame in observations}))
-    active = [i for i in range(len(tracks)) if root(i) == i and len(tracks[i]['frames']) >= minimum_frames]
+    active = [i for i in range(len(tracks)) if root(i) == i and
+              keeps_track(len(tracks[i]['frames']), tracks[i]['bbox'], minimum_frames, settings, cameras)]
     final_id = {track: k + 1 for k, track in enumerate(active)}
     for frame in associations:
         frame['proposal_to_object'] = {proposal: final_id.get(root(track), 0)
@@ -202,8 +203,12 @@ def main():
     start = time.monotonic()
     rng = np.random.default_rng(config['seed'])
     observations = []
+    # Only the opt-in visibility rule needs per-frame cameras and depth.
+    cameras = [] if cfg.get('visibility_track_fraction') is not None else None
     for frame in frames:
         data, rgb, proposal, masks, owner, points = load_frame(run, frame, cfg.get('group_mask_filter'))
+        if cameras is not None:
+            cameras.append((data['K'], data['camera_to_world_cv'], data['depth'].astype(np.float32)))
         candidates = []
         for obj in proposal['objects']:
             mask = owner == obj['proposal_id']
@@ -222,7 +227,7 @@ def main():
             candidates.append({'proposal_id': obj['proposal_id'], 'label': obj['label'], 'family': family(obj['label']),
                                'bbox': bounds, 'sample': sample, 'pixels': int(valid.sum())})
         observations.append({'frame_index': frame['frame_index'], 'proposals': candidates})
-    tracks, active, associations = associate_frames(observations, cfg)
+    tracks, active, associations = associate_frames(observations, cfg, cameras)
     minimum_frames=required_track_frames(cfg,len({f['frame_index'] for f in frames}))
     write_json(run/'track_support.json',{'input_frames':len({f['frame_index'] for f in frames}),
         'minimum_distinct_frames':minimum_frames,'minimum_fraction':cfg.get('minimum_track_fraction',0),
