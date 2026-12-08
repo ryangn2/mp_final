@@ -1,0 +1,150 @@
+{
+  "required": true,
+  "checkpoints": [
+    {
+      "name": "Pi3X geometry",
+      "url": "https://huggingface.co/yyfz233/Pi3X/resolve/bb1deea4d7423de5b30691739cb451a3f57dc1d5/model.safetensors",
+      "sha256": "69972d6e1c4492cb4d737a84fe940e357087d81c52f5c9b7c160b49c1f41669a",
+      "bytes": 5440325620
+    },
+    {
+      "name": "Florence-2 large-ft proposals",
+      "url": "https://huggingface.co/microsoft/Florence-2-large-ft/resolve/4a12a2b54b7016a48a22037fbd62da90cd566f2a/model.safetensors",
+      "sha256": "8b4e610c952eef90a836c56cda0f398a672a3a6ca7b4d96b0e09a86dee42e2c3",
+      "bytes": 1540980506
+    },
+    {
+      "name": "SAM 2.1 hiera-small masks",
+      "url": "https://huggingface.co/facebook/sam2.1-hiera-small/resolve/ee5bba1d82bb8749febdf90f45e84b687142ba03/sam2.1_hiera_small.pt",
+      "sha256": "6d1aa6f30de5c92224f8172114de081d104bbd23dd9dc5c58996f0cad5dc4d38",
+      "bytes": 184416285
+    },
+    {
+      "name": "Fire3D config.json",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/config.json",
+      "sha256": "58258c7f152bfe6de79eb7404e0213363a759e47bf1078fc314ac23fe19c5777",
+      "bytes": 194
+    },
+    {
+      "name": "Fire3D external/dinov3_vitl16_pretrain_lvd1689m-8aa4cbdd.pth",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/external/dinov3_vitl16_pretrain_lvd1689m-8aa4cbdd.pth",
+      "sha256": "8aa4cbddda325040fc78db2c272754af6ebe8ff2c55f6ec4f1964d8890f66035",
+      "bytes": 1213050671
+    },
+    {
+      "name": "Fire3D external/trellis2/shape_dec_next_dc_f16c32_fp16.json",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/external/trellis2/shape_dec_next_dc_f16c32_fp16.json",
+      "sha256": "5f1b856dffce79466fb18f5f0eefc08f08c673b24b3c05b20359c0b6d318a209",
+      "bytes": 678
+    },
+    {
+      "name": "Fire3D external/trellis2/shape_dec_next_dc_f16c32_fp16.safetensors",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/external/trellis2/shape_dec_next_dc_f16c32_fp16.safetensors",
+      "sha256": "e3b718d3e43e4f8780e9a24ac6fff231811a67e3b058e336e10fe654c911d581",
+      "bytes": 948490494
+    },
+    {
+      "name": "Fire3D external/trellis2/tex_dec_next_dc_f16c32_fp16.json",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/external/trellis2/tex_dec_next_dc_f16c32_fp16.json",
+      "sha256": "22074e4ab5b28e2b72d33a3fe61bf416134b89e12d0fc5c729f37da75da0c4d1",
+      "bytes": 705
+    },
+    {
+      "name": "Fire3D external/trellis2/tex_dec_next_dc_f16c32_fp16.safetensors",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/external/trellis2/tex_dec_next_dc_f16c32_fp16.safetensors",
+      "sha256": "97ea69addea2ecd9312910f5f548234665eef51c088386180b7cd5b258645e3c",
+      "bytes": 948458812
+    },
+    {
+      "name": "Fire3D reconstruction/flows/pbr/config.yaml",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/reconstruction/flows/pbr/config.yaml",
+      "sha256": "0056ef2f7fc2ab019d8291b51174b4b33914475830b971f42b92edefd85e653a",
+      "bytes": 1313
+    },
+    {
+      "name": "Fire3D reconstruction/flows/pbr/model.pt",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/reconstruction/flows/pbr/model.pt",
+      "sha256": "ec8c572f7507ef28032c4969a619e99036c4555c13e4b48f6ccb21f09d46ed37",
+      "bytes": 12913046327
+    },
+    {
+      "name": "Fire3D reconstruction/flows/shape/config.yaml",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/reconstruction/flows/shape/config.yaml",
+      "sha256": "029f4c8c4fad0a418041c75380c6577ac63132e72cc18b8f6ad546f362c7ca20",
+      "bytes": 1060
+    },
+    {
+      "name": "Fire3D reconstruction/flows/shape/model.pt",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/reconstruction/flows/shape/model.pt",
+      "sha256": "556078d8021a1a33854e6bf6002c3ae9d388280e48f2087905eb8f31d1ea50e5",
+      "bytes": 12907239883
+    },
+    {
+      "name": "Fire3D reconstruction/flows/ss/config.yaml",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/reconstruction/flows/ss/config.yaml",
+      "sha256": "753643179f13d8b96b05cb0755b6c53a252782d258f219a12a32161cfccaca6e",
+      "bytes": 1373
+    },
+    {
+      "name": "Fire3D reconstruction/flows/ss/model.pt",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/reconstruction/flows/ss/model.pt",
+      "sha256": "8393c21110be570cb5268bf359f01be4d19251ca478ccc7e6196cad3f44506cc",
+      "bytes": 12904495773
+    },
+    {
+      "name": "Fire3D reconstruction/stats/pbr.json",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/reconstruction/stats/pbr.json",
+      "sha256": "08537b90775c8311f4c27c449d38b1d01acae2f84f1e10eccc28b4fdfd454868",
+      "bytes": 3119
+    },
+    {
+      "name": "Fire3D reconstruction/stats/shape.json",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/reconstruction/stats/shape.json",
+      "sha256": "07905337d02795b082eb408ee636988367b975beee8bdaf5c26250cbd46d6d7f",
+      "bytes": 3106
+    },
+    {
+      "name": "Fire3D reconstruction/stats/ss.json",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/reconstruction/stats/ss.json",
+      "sha256": "e750b9a596de0aac39d7bf7af5edfb474837e0fb53b444e2d38892009298c149",
+      "bytes": 605
+    },
+    {
+      "name": "Fire3D reconstruction/vae/pbr/ckpts/decoder.pt",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/reconstruction/vae/pbr/ckpts/decoder.pt",
+      "sha256": "09fede1da7474eced1235e08ad7955ce7a67cb17f6d6d9addc8ee3d41b44890e",
+      "bytes": 3037591047
+    },
+    {
+      "name": "Fire3D reconstruction/vae/pbr/config.json",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/reconstruction/vae/pbr/config.json",
+      "sha256": "819bdb97bd60071d4cfd8b9a06f8f9627c46894e5d116d1e4ea3730302b0ce76",
+      "bytes": 2325
+    },
+    {
+      "name": "Fire3D reconstruction/vae/shape/ckpts/decoder.pt",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/reconstruction/vae/shape/ckpts/decoder.pt",
+      "sha256": "a503c67a3c17e501d3b665e0f10a1548915883485d37c6c3e238a0243b4bbd10",
+      "bytes": 3037655507
+    },
+    {
+      "name": "Fire3D reconstruction/vae/shape/config.json",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/reconstruction/vae/shape/config.json",
+      "sha256": "cec8b0cd343da250c8aeb3490eede32e771626be7813ab373a3c6416439e6e8f",
+      "bytes": 2317
+    },
+    {
+      "name": "Fire3D reconstruction/vae/ss/ckpts/decoder.pt",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/reconstruction/vae/ss/ckpts/decoder.pt",
+      "sha256": "e273b68558dc9b6f62ea4c162987b9a786665e1ec049c915baef614aa3435fb7",
+      "bytes": 351347261
+    },
+    {
+      "name": "Fire3D reconstruction/vae/ss/config.json",
+      "url": "https://huggingface.co/hongchi/Fire3D/resolve/84d4246ba2a0f47c8b93fd9dd65a67d354afd668/reconstruction/vae/ss/config.json",
+      "sha256": "5953020ebff97d6537708803ba3cef07d595e4fad7ea0d98caf5b63c1fafef84",
+      "bytes": 662
+    }
+  ],
+  "notes": "Unchanged course-baseline weights; nothing was trained or fine-tuned. URLs are pinned to the upstream Hugging Face revisions used by src/baselines/pi3x_fusion/prepare_models.py and src/baselines/fire3d_recon/prepare_models.py, which download and checksum-verify them (startup.sh runs both). Licenses: see each upstream model card."
+}
