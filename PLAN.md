@@ -308,6 +308,22 @@ Per scene: 000 37.62, 001 25.85, 002 43.36, 003 34.82, 004 50.55, 005 45.81, 006
         ≤ 0.23, so the baseline's class-agnostic NMS (IoU 0.65) never touches nested pairs. Any IoMin-based
         suppression must keep both boxes in these pairs. Boxes alone cannot tell a merged-group box from a real
         container.
+      - **Container check (`t2p_rescue_container`, student-requested Dec 9; `nested.py` `container_check`, thresholds
+        fixed before the screen: residual ≥ 0.3 of the larger object's observed points outside its nested members'
+        boxes (+1 cm), surrounding them in ≥ 8 of 12 xy sectors). Val **41.697** vs `t2p_rescue` 41.117 (+0.58), TP
+        27→30, FP 6→8, collision 0.350→0.279. Only 3 scenes change:
+        - 005 +5.59: two real containers are protected, so the three rescued TPs inside them survive;
+        - 008 +3.49: a protected bowl;
+        - 002 −3.27: a group box (plank bridge, labelled "skateboard/bench") passes as a container, adding an FP and
+          collisions.
+
+        Not significant (2 of 3 changed scenes better, bootstrap CI [−0.65, +2.05]). By the Val-mean rule it is the
+        new best; switching is the student's call.
+      - **Florence labels as a prior** (vote shares of the fused tracks, analysis only): on tracks matching one GT
+        object, the share of container words (bowl/box/tray/basin/…) is 0.50 for GT containers vs 0.01 for other
+        objects (12 vs 16 tracks). Count/plural words ("two blue blocks") are only a weak group cue: 0.32 for group
+        tracks vs 0.15 for singles, with heavy overlap. Composite arrangements get single-object names ("bench",
+        "stool", "skateboard"), so labels would confirm those merges.
       - **Final selection (student, Dec 9): `t2p_rescue`** by the Val rule (not `t2p_rescue_nonest`); Kaggle upload
         of its Test CSV authorized.
       - **VM recycled again ≈05:10 UTC Dec 9**, after the 04:52 backup had already captured all 20 `t2p_rescue` Test
