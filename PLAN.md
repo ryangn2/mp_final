@@ -210,6 +210,89 @@ Per scene: 000 37.62, 001 25.85, 002 43.36, 003 34.82, 004 50.55, 005 45.81, 006
       10 objects in 6 scenes), appended to the baseline scenes, then final3 post-processing. **Val 41.117 vs 40.057**
       (+1.06; TP 25→27, FP 6→6; 002 +7.09, 003 +4.25, 001 −0.41, 008 −0.36). New Val best, so by the Val rule it
       becomes final once Test is done: Test perception (`percep_test15`) + rescue + export started 23:50 UTC.
+      **The student accepted `t2p_rescue` as the final (Dec 9).** That L4 VM was recycled before any Test output was
+      backed up; the chain restarted on a fresh A100 at ≈02:30 UTC Dec 9 (`percep_test` → `fuse_test15` → rescue).
+    - **Diagnostics (Dec 9, CPU, after a critique of the Dec 8 plan).**
+      - **D0, fate of the rescued Val objects:** 9 were added, not 10 (6 scenes). 3 matched (002 box, 003 ball,
+        006 box), 3 stayed FPs (001 box, 003 0.33 m "cup", 008 table fragment), 3 were removed by `drop_nested`'s
+        fragment branch (005 ×2, 008). The rescued objects also made `drop_nested`'s group branch drop *existing*
+        predictions: 001 (an FP, a wash), 002 (an FP group box, which gave +1 TP −1 FP, the +7.09) and 006 (a TP, replaced
+        by the rescued object matching a different GT, net 0). So the gain depends on `drop_nested`, which cost
+        −1.87 on Test. E2 has headroom of at most 3 FPs, worth roughly +0.2–0.3 on the Val mean.
+      - **Rescue × `drop_nested` (2×2, same base GLBs, full evaluator; `configs/track2_plus/rescue_nonest.json`):**
+
+        | | no `drop_nested` | `drop_nested` |
+        |---|---|---|
+        | no rescue | `t2p_final2` 38.812 (TP 25 / FP 11) | `t2p_final3` 40.057 (25 / 6) |
+        | rescue | `t2p_rescue_nonest` **41.057** (31 / 14) | `t2p_rescue` **41.117** (27 / 6) |
+
+        Without `drop_nested` the rescue adds **6 TPs and 3 FPs** (+2.25); with it only 2 TPs (+1.06). So the three
+        rescued objects that D0 found "dropped" were real (005 ball, 005 box, 008 box), as was 006's box, whose
+        match `drop_nested` had swapped. The rescue precision is 6/9. Once rescued objects are present,
+        `drop_nested` is worth only +0.06 on Val (it removes 4 TPs along with 8 FPs), and it already cost −1.87 on
+        Test and misfired on Dev. By the Val rule `t2p_rescue` stays final (41.117 vs 41.057); switching to
+        `t2p_rescue_nonest` would be a student decision justified by Dev evidence, not Test feedback.
+        Per scene, rescue without/with nest: 001 −0.55/−0.41, 002 +3.83/+7.10, 003 +4.15/+4.26,
+        005 +8.57/−0.02, 006 +3.89/+0.04, 008 +2.56/−0.36.
+      - **D3, observed → mesh residuals (trimmed translation ICP):** the Fire3D meshes are already aligned with the
+        observations: median 1.4 mm, p80 2.7 mm, median ICP shift 0.06 mm, 1 of 45 objects above 5 mm. Pose
+        refinement (F) is dropped. After post-processing, 5 of 33 objects sit 6–16 mm off their observations: these
+        are moves made by placement's collision resolution, not misplaced generation.
+      - **D4, collision causes:** 26 of 27 matched objects in `t2p_rescue` (24/25 in final3) are already
+        collision-free; the one exception collides with an FP. Collision credit on Val is capped by recall, not by
+        sinking or contact.
+      - **E2 prototype, held-out geometric support (negative, stopped at the gate):**
+        `scripts/colab/held_out_support.py`. The support test uses only frames where the track had no detection,
+        with self-occlusion and `geom_val` depth. Thresholds were fixed beforehand on the 26 well-supported small
+        tracks: confidence floor 0.835, tol 16.3 mm, ρ = 0.817 (positives' p10). Outcome on the 9 rescued objects:
+        TPs 002 and 006 kept, **TP 003 ball rejected** (ratio 0.57); FP 003 "cup" rejected (0.38), FP 001 box
+        rejected only for lack of visible held-out frames, **FP 008 table fragment kept** (1.00: a real surface, the
+        wrong instance). With the 2×2 below, the three objects `drop_nested` had removed turn out to be TPs: E2 kept the
+        005 ball (0.94) and 008 box (1.00) and rejected the 005 box (only 17 visible frames). So E2 kept 4 of 6 TPs and
+        rejected 2 of 3 FPs. The TPs and FPs do not separate, so no Val variant was built. This confirms that geometric
+        persistence cannot flag real-surface/wrong-instance FPs. Outputs: `outputs/diagnostics/` (HF backup).
+      - **D5, idea C (`t2p_tamodal` vs `t2p_tctrl`):** the hallucinated-support explanation is **not supported**.
+        Scene-geometry precision 0.630→0.547 *and* recall 0.712→0.583 both fall; the table's own F1 falls
+        0.543→0.431. The suspected post-processing confound is minor: both branches anchor the top to the observed
+        points (a slab is shifted and gets legs, a tall table gets a vertical affine to the floor). Only 001/005/008
+        switched branch, with mixed results (+0.74, −4.35, +2.69). The observed table boxes (from `fuse_frac15`,
+        a proxy for `percep_keep2`) split the scenes in two:
+        - top-only boxes (000/001/005/008/009, 2–4 cm tall): C lowers the cube centre by ≈0.35 m; mean −1.27;
+        - boxes already reaching 0.14–0.20 m (002/003/004/006/007): C moves the centre by only ≈0.08 m, yet the
+          mean is −1.36, with recall falling more than precision (−0.10 vs −0.04).
+
+        Regenerating with the same box reproduces the scores almost exactly (`tctrl` − `final3`: 0.00 ± 0.01 in
+        8 scenes, +2.03 in 000, +0.12 in 009), so these deltas are not sampling noise. Working explanation: Fire3D's
+        table is sensitive to where the conditioning cube sits relative to the observed points; moving the cube off
+        the observed box degrades the reconstruction of the observed part too, rather than completing the unseen
+        part.
+      - **D6, miss taxonomy on `t2p_rescue` Val** (`scripts/colab/miss_taxonomy.py`, analysis only). Of 47 unmatched
+        foreground GT objects (74 − 27 TP):
+        - **22 near-misses, all merged groups:** one prediction covers the object at IoU 0.05–0.24 with 2.3–19× its
+          volume. 11 of those predictions are matched to a neighbour. None is partial or offset.
+        - **11 track only:** a `fuse_frac15` track overlaps the object but no prediction does. Some are the
+          `drop_nested` drops (005 IoU 0.46/0.55, 006 0.33).
+        - **14 no track:** each still has 290–5,200 unassigned predicted-depth points in its box (every 8th frame),
+          often next to a group instance that owns the rest.
+
+        The limit is **under-segmentation of touching small objects**, not detection thresholds or box accuracy.
+      - **D6b, can geometry split the groups?** (`scripts/colab/split_ceiling.py`). The 31 group tracks touch 90
+        GT objects. Most are a single connected component even at 5 mm, so a connectivity split recovers only about
+        3 more objects (002/6, 003/3, 003/5). Removing the support plane with RANSAC first (the standard tabletop
+        recipe) makes it worse (26 → 13–16 matches), because it cuts the objects' own bottoms.
+        Splitting would need instance cues such as per-frame single-object masks or appearance;
+        group-mask suppression (Dec 6) was already tried without gain. **Experiments stop here.** The report presents
+        this as the limitation analysis, discussing standard clustering (RANSAC plane removal + Euclidean/DBSCAN,
+        k-means-type methods) rather than HDBSCAN.
+      - **What the groups are** (GT names from the Val `scene.blend`, analysis only; `figures/merged_groups.png`):
+        procedurally built arrangements of abstract props from a small pool (P-series: base/riser/disc stacks,
+        pillar+beam bridges, bins/basins/trays/bowls), each carrying one realistic "payload" (N-series: clock,
+        pepper, avocado…), settled into contact. The same props recur across scenes, e.g. the base/riser/disc/clock
+        tower in 001 and 004.
+      - **Final selection (student, Dec 9): `t2p_rescue`** by the Val rule (not `t2p_rescue_nonest`); Kaggle upload
+        of its Test CSV authorized.
+      - **VM recycled again ≈05:10 UTC Dec 9**, after the 04:52 backup had already captured all 20 `t2p_rescue` Test
+        scenes. Restored on a fresh A100: `validate_submission` VALID 20/20; CSV export started 05:54 UTC.
     - **C, amodal table box (negative):** table-only Fire3D with the observed box (`t2p_tctrl`, Val 40.269) vs the
       box lowered to the floor estimate (`t2p_tamodal`, 38.953): −1.32, scene geometry 0.726→0.672; the generated
       tables grow tall but wrong. Regenerating the table alone moves 000 by +2.0, so C needs its own control.
