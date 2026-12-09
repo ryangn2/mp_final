@@ -289,6 +289,13 @@ Per scene: 000 37.62, 001 25.85, 002 43.36, 003 34.82, 004 50.55, 005 45.81, 006
         pillar+beam bridges, bins/basins/trays/bowls), each carrying one realistic "payload" (N-series: clock,
         pepper, avocado…), settled into contact. The same props recur across scenes, e.g. the base/riser/disc/clock
         tower in 001 and 004.
+      - **Significance (paired over the 10 Val scenes; Val was also the selection set, so its gains are inflated):**
+        `t2p_final` − baseline +5.11 (10/10 scenes, Wilcoxon p = 0.002, bootstrap 95% CI [+3.7, +6.5]); `t2p_rescue` −
+        baseline +7.45 (10/10, p = 0.002, CI [+5.5, +9.4]). The later single steps are not significant:
+        rescue − final3 +1.06 (3 of 6 changed scenes better, p = 0.69, CI [−0.1, +2.7]); rescue − nonest +0.06
+        (p = 0.95). `drop_nested` looked significant on Val (final3 − final2 +1.25, t-test p = 0.04, 4/4 changed scenes)
+        yet cost −1.87 on Test. Test only gives a 20-scene aggregate (no per-scene scores, so no test of
+        significance): `t2p_final` +1.62 over the baseline vs +5.11 on Val.
       - **Final selection (student, Dec 9): `t2p_rescue`** by the Val rule (not `t2p_rescue_nonest`); Kaggle upload
         of its Test CSV authorized.
       - **VM recycled again ≈05:10 UTC Dec 9**, after the 04:52 backup had already captured all 20 `t2p_rescue` Test
