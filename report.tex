@@ -96,13 +96,14 @@ Model weights are the course checkpoints (\path{models/manifest.json}); nothing 
 geometry-only rerun of the Pi3X stage (\texttt{geom\_val}, \texttt{geom\_test}) because the batch runs pruned depth
 maps. \textbf{Selection rule:} every design decision was screened on all ten Val scenes and the final variant is the
 highest Val mean; Dev serves for three evidence scenes and as a sanity check; Test is used only for Kaggle uploads.
-Commands: \path{scripts/colab/run_variant.py --config <config> --split val}, then \path{summarize_scores.py};
-Test: the same with \texttt{--split test}, \path{validate_submission.py}, \path{export_kaggle.py}. The rescue chain
-is \path{scripts/colab/fuse_variant.py} (fraction 0.15), \path{rescue_tracks.py prepare}, Fire3D via
-\path{scripts/baseline/run.py --stages fire3d --fusion-run}, \path{rescue_tracks.py add}.
+Commands: \path{scripts/colab/run_variant.py} \texttt{-{}-config <config> -{}-split val}, then
+\texttt{summarize\_scores.py}; Test: the same with \texttt{-{}-split test}, \texttt{validate\_submission.py},
+\texttt{export\_kaggle.py}. The rescue chain is \path{scripts/colab/fuse_variant.py} (fraction 0.15),
+\texttt{rescue\_tracks.py prepare}, Fire3D via \path{scripts/baseline/run.py} \texttt{-{}-stages fire3d -{}-fusion-run},
+\texttt{rescue\_tracks.py add}.
 
 \section{Quantitative results and controlled comparisons}
-\begin{table}[h]\centering\small
+\begin{table}[!htb]\centering\small
 \begin{tabular}{lrrrrrrr}\toprule
 Val & match & scene geo & obj geo & scene app & obj app & collision & benchmark \\\midrule
 Baseline (reproduced) & 0.430 & 0.572 & 0.197 & 0.487 & 0.159 & 0.000 & 33.67 \\
@@ -113,7 +114,7 @@ Baseline (reproduced) & 0.430 & 0.572 & 0.197 & 0.487 & 0.159 & 0.000 & 33.67 \\
 \caption{Val means over all ten scenes (six metric groups). The final method is \Final.}
 \end{table}
 
-\begin{table}[h]\centering\small
+\begin{table}[!htb]\centering\small
 \begin{tabular}{lrrrrrrrrrr}\toprule
 Scene & 000 & 001 & 002 & 003 & 004 & 005 & 006 & 007 & 008 & 009 \\\midrule
 Baseline & 28.77 & 22.57 & 37.85 & 32.98 & 45.87 & 38.78 & 34.54 & 34.84 & 29.92 & 30.53 \\
@@ -123,7 +124,7 @@ Baseline & 28.77 & 22.57 & 37.85 & 32.98 & 45.87 & 38.78 & 34.54 & 34.84 & 29.92
 \caption{Per-scene Val benchmark. Both versions beat the baseline in all ten scenes.}
 \end{table}
 
-\begin{table}[h]\centering\footnotesize
+\begin{table}[!htb]\centering\footnotesize
 \begin{tabular}{llr}\toprule
 Variant & Change (cumulative) & Val mean \\\midrule
 \texttt{t2p\_passthrough} & re-export baseline GLBs (control) & 33.665 \\
@@ -155,7 +156,9 @@ CI [$-$0.65, +2.05]). Val also served for selection among $\sim$15 variants, so 
 
 \paragraph{Test (Kaggle, prediction-only).} Baseline 25.16264 (59406932); \texttt{t2p\_final} 26.78335 (59422039);
 \texttt{t2p\_final3} 25.64205 (59511990); diagnostic \texttt{t2p\_final2} 27.51488 (59562943); \texttt{t2p\_rescue}
-25.69389 (59589714); \texttt{t2p\_rescue\_container} \ContainerKaggle\ (\ContainerSub). \textbf{Final: \Final,
+25.69389 (59589714); \ifcontainer\texttt{t2p\_rescue\_container} \ContainerKaggle\ (\ContainerSub)\else
+\texttt{t2p\_rescue\_container} was scheduled for the next daily slot, after this version was packaged\fi.
+\textbf{Final: \Final,
 \FinalKaggle\ (\FinalSub).} The final method was selected by the Val mean as required, not by these scores. Only
 about a third of the Val gain transfers (\texttt{t2p\_final}: +5.11 Val, +1.62 Test), and the nested-removal step
 reverses sign (below).
@@ -176,7 +179,7 @@ montages for the Test scenes. Val 002/005/008 are the scenes where rescue and th
 result; Test 000/013/019 show a container drop, a rescued floor patch and the 4.2 m floor detection
 (Figure~\ref{fig:test}). Dev benchmark of the final method on 000/001/002: \ifcontainer\DevContainer\else\DevRescue\fi.
 
-\begin{figure}[h]\centering
+\begin{figure}[!htb]\centering
 \includegraphics[width=.92\linewidth]{figures/merged_groups.png}
 \caption{What the remaining misses are. Two Val tracks whose single instance mask (red) covers several touching GT
 objects; right: each GT object rendered alone with its scene-file name. The scenes are procedural arrangements of
@@ -214,14 +217,14 @@ sits inside it (Figure~\ref{fig:test}, \texttt{test\_scene\_000}); hence \texttt
 \texttt{t2p\_final3} on Test. The container check (step 7 in the container version) uses point evidence instead of
 boxes: on Val it protects two real containers in 005 (three rescued true positives survive, +5.59) and a bowl in 008
 (+3.49), but a plank bridge with one detected member passes as a container in 002 ($-$3.27), as anticipated.
-\begin{figure}[h]\centering
+\begin{figure}[!htb]\centering
 \includegraphics[width=.86\linewidth]{figures/test_defects.png}
 \caption{Prediction-only Test diagnostics for \texttt{t2p\_rescue}: candidate meshes projected into an input frame,
 coloured by their fate in post-processing. 019: the 4.2 m floor patch removed. 013: a floor patch admitted by the
 rescue and removed by the same rule; a container ring dropped. 000: a real container dropped while its contents
 are kept. 007: three rescued objects dropped.}\label{fig:test}
 \end{figure}
-\begin{figure}[h]\centering
+\begin{figure}[!htb]\centering
 \includegraphics[width=.6\linewidth]{figures/nested_census.pdf}
 \caption{All colliding non-table prediction pairs on Val and Dev in the nested rule's two features. Val held no pair
 of two distinct GT objects; both Dev failures are such pairs, inside the region where Val's correct drops lie.}\label{fig:nested}
@@ -265,8 +268,9 @@ explanations of the merged groups, the NMS question and the label prior. Failed 
 legs, group-mask filter, amodal boxes, E2) are reported above.
 
 \section{Reproduction and submission}
-Final command (after the baseline, rescue chain and \texttt{geom\_*} depth runs): \path{python scripts/colab/run_variant.py
---config} \FinalConfig\ \texttt{--split test}, then \path{validate_submission.py} and \path{export_kaggle.py}
+Final command (after the baseline, rescue chain and \texttt{geom\_*} depth runs):
+\texttt{python} \path{scripts/colab/run_variant.py} \texttt{-{}-config} \FinalConfig\ \texttt{-{}-split test}, then
+\texttt{validate\_submission.py} and \texttt{export\_kaggle.py}
 (\path{code/README.md} lists every step). Model SHA-256s: \path{models/manifest.json}. Ten-case Val summary:
 \path{evaluation/val_summary.json}.
 \begin{description}

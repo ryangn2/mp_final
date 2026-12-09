@@ -21,6 +21,22 @@ Full numeric credit needs 0.75 per metric on both Val and Test. Below 0.75, cred
 
 The user develops on macOS. GPU work runs on **Google Colab (A100 now, L4 before)** through the `colab-mcp` server; see `.claude/CLAUDE.md` for runtime choice, bootstrap and gotchas.
 
+## Hand-in (2026-12-09)
+- **Two versions** (student decision): `t2p_rescue` (Kaggle 59589714, 25.69389) packaged now, and
+  `t2p_rescue_container` (Val 41.697) packaged after its upload. Which one is final is the student's call after the
+  container score. Evidence scenes: Dev 000/001/002, Val 002/005/008, Test 000/013/019.
+- **Scheduled Kaggle upload of `t2p_rescue_container`:** GitHub Actions workflow `.github/workflows/kaggle_submit.yml`
+  on `main`, cron 00:07/00:41/02:23/04:23 UTC Dec 10. It downloads the CSV from the private release
+  `kaggle-t2p-rescue-container`, checks its SHA-256 and submits at most once, never after 05:59 UTC or into a used
+  daily slot. Secret `KAGGLE_API_TOKEN` was set from the Colab secret. Kaggle allows 1 submission per UTC day; the
+  deadline is 2026-12-10 05:59 UTC.
+- **Pipeline:** `scripts/colab/handin.sh <method> <config> <submission id> <score>` (Test previews, Test ZIP,
+  receipt, staging, `results.zip`), then `scripts/colab/report_values.py` + latexmk for the report version, then
+  `project_submission.py` for the course ZIP. HF results dataset: `RNg-ML/cs498-track2-results` (private until
+  hand-in, then public and ungated).
+- `tests/test_release_layout.py::test_clean_student_root_and_media_preflight` cannot pass in this repo: the tracked
+  `.gitignore` and `.mcp.json` sit in the root too, so moving `PLAN.md` alone would not help.
+
 ## Status (2026-12-08)
 - **Done:**
   - Colab environment fully built: perception, Fire3D reconstruction (flash-attn 2.7.3, nvdiffrast, spconv, …) and Blender evaluation.
