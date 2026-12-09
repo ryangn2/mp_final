@@ -6,16 +6,41 @@
 \title{CS 498 Final Project - Track 2\\Complete 3D Scene Reconstruction}
 \author{Ryan Nguyen / ryangn2}
 \date{Fall 2026}
-\newcommand{\todo}[1]{\textbf{[TODO: #1]}}
+% Two hand-in versions share this source. report_values.tex (written by scripts/colab/report_values.py) sets
+% \containertrue for the t2p_rescue_container version and fills the submission pointers.
+\newif\ifcontainer
+\IfFileExists{report_values.tex}{\input{report_values.tex}}{}
+\providecommand{\CodeCommit}{(pending)}
+\providecommand{\HFRepo}{(pending)}
+\providecommand{\HFRev}{(pending)}
+\providecommand{\ResultsSHA}{(pending)}
+\providecommand{\ContainerKaggle}{(pending)}
+\providecommand{\ContainerSub}{(pending)}
+\providecommand{\DevRescue}{(pending)}
+\providecommand{\DevContainer}{(pending)}
+\ifcontainer
+  \newcommand{\Final}{\texttt{t2p\_rescue\_container}}
+  \newcommand{\FinalConfig}{\path{configs/track2_plus/rescue_container.json}}
+  \newcommand{\FinalVal}{41.697}
+  \newcommand{\FinalKaggle}{\ContainerKaggle}
+  \newcommand{\FinalSub}{\ContainerSub}
+\else
+  \newcommand{\Final}{\texttt{t2p\_rescue}}
+  \newcommand{\FinalConfig}{\path{configs/track2_plus/rescue.json}}
+  \newcommand{\FinalVal}{41.117}
+  \newcommand{\FinalKaggle}{25.69389}
+  \newcommand{\FinalSub}{59589714}
+\fi
 \begin{document}
 \maketitle
 
 \section{Method and motivation}
 \paragraph{Starting point.} The provided baseline runs Pi3X RGB-D geometry conditioned on the given poses
 \cite{wang2025pi,pi3xrelease}, Florence-2 boxes \cite{xiao2023florence2} and SAM2 masks \cite{ravi2024sam2},
-fuses the masks into 3D instances, and generates one textured mesh per instance with Fire3D \cite{xia2026fire3d}
-(DINOv3/AnyUp conditioning \cite{simeoni2025dinov3,wimmer2026anyup}, TRELLIS.2 decoding \cite{xiang2025trellis2}).
-We reproduced it: Val mean 33.67 (reference 33.7), Kaggle 25.16264.
+fuses the masks into 3D instances (class-agnostic 3D NMS at IoU 0.65, tracks kept if seen in $\geq$25\% of the 192
+frames), and generates one textured mesh per instance with Fire3D \cite{xia2026fire3d} (DINOv3/AnyUp conditioning
+\cite{simeoni2025dinov3,wimmer2026anyup}, TRELLIS.2 decoding \cite{xiang2025trellis2}). We reproduced it: Val mean
+33.67 (reference 33.7), Kaggle 25.16264.
 
 \paragraph{Diagnosis.} Before changing anything we measured where the baseline loses points on Val:
 \begin{itemize}
@@ -26,15 +51,14 @@ We reproduced it: Val mean 33.67 (reference 33.7), Kaggle 25.16264.
   interpenetrated the tabletop.
 \item \textbf{The table is missed in steep-orbit scenes.} The GT table includes its legs (z 0--0.72 m). In the 5 Val
   scenes filmed from 2.2--2.8 m at 51--57$^\circ$ pitch, the tabletop hides the legs in every frame, so the fused
-  instance is a 4 cm slab and Fire3D, which receives the \emph{observed} (modal) box while it was trained on full
-  (amodal) boxes, generates a slab (IoU 0.02--0.08). No multi-view fusion can recover legs that are never seen.
-  Steep orbits are 2/30 Dev, 5/10 Val and 10/20 Test scenes.
-\item \textbf{Merged groups.} Florence-2 returns group boxes (``two blue blocks''), so many predictions are 2--4$\times$
-  their GT object and nest around member predictions.
+  instance is a 4 cm slab and Fire3D, which receives the observed (modal) box, generates a slab (IoU 0.02--0.08).
+  No multi-view fusion can recover legs that are never seen. Steep orbits are 2/30 Dev, 5/10 Val and 10/20 Test scenes.
+\item \textbf{Merged groups and small objects.} Many predictions are 2--19$\times$ the volume of a GT object and
+  nest around member predictions, and objects detected in fewer than 48 frames are dropped.
 \end{itemize}
 
-\paragraph{Final method (\texttt{t2p\_final3}).} A post-processing package, \path{methods/track2_plus}, run through
-\path{scripts/student/run_method.py}, on top of the unchanged baseline meshes (the frozen Fire3D profile is untouched):
+\paragraph{Final method (\Final).} A post-processing package, \path{methods/track2_plus}, run through
+\path{scripts/student/run_method.py}, plus one upstream addition. The frozen Fire3D profile is untouched.
 \begin{enumerate}
 \item \textbf{Floor-patch removal.} Drop meshes wider than 2.5 m and thinner than 0.3 m (a 4.2 m floor detection in
   \texttt{test\_scene\_019} exceeded the evaluator's voxel budget and was chosen as the table).
@@ -42,52 +66,64 @@ We reproduced it: Val mean 33.67 (reference 33.7), Kaggle 25.16264.
   the evaluator's own welding/edge rule, so every object is a valid collision solid.
 \item \textbf{Table grounding (amodal completion).} Estimate the floor as the mode of predicted-depth heights around
   the table footprint (falls back to $z{=}0$ above 0.1 m). Anchor the table's top surface to its fused points (75th
-  percentile of up-facing mesh heights within $\pm$5 cm of the observed top, robust to baked-in objects and to hollow
-  double-walled slabs) and its bottom to the floor: a vertical affine map if the table has legs, otherwise a shift plus
-  four box legs.
-\item \textbf{Support-aware collision resolution.} Lower the whole table top (by $\leq$3 cm) under objects resting on
-  it instead of lifting them, then separate remaining collisions with joint translations of $\leq$1 cm in exact
-  5 mm voxel steps, verified with the evaluator's \texttt{voxelize}/\texttt{collision\_free}. Meshes made invalid by
-  flattening are repaired.
-\item \textbf{Nested-prediction removal.} For each colliding pair whose boxes nest (containment $\geq$0.5), drop the
-  larger box (a group) unless it is more than 8$\times$ the smaller (then the smaller is a fragment).
+  percentile of up-facing mesh heights within $\pm$5 cm of the observed top) and its bottom to the floor: a vertical
+  affine map if the table has legs, otherwise a shift plus four box legs.
+\item \textbf{Support-aware collision resolution.} Lower the whole table top ($\leq$3 cm) under objects resting on it
+  instead of lifting them, then separate remaining collisions with joint translations of $\leq$1 cm in exact 5 mm
+  voxel steps, verified with the evaluator's \texttt{voxelize}/\texttt{collision\_free}.
+\item \textbf{Nested-prediction removal.} For each colliding pair whose boxes nest (intersection over the smaller
+  box $\geq$0.5), drop the larger box (a group) unless it is more than 8$\times$ the smaller (then the smaller is a
+  fragment).
+\item \textbf{Track rescue (upstream).} Re-fuse with a 15\% instead of 25\% track-frame threshold and run Fire3D
+  only on the tracks this adds; append their meshes to the scene before post-processing (add-only, so every other mesh
+  is byte-identical).
+\ifcontainer
+\item \textbf{Container check for step 5.} Keep both boxes of a nested pair when the larger prediction's own fused
+  points are not explained by its nested members: $\geq$30\% of them lie outside every member's observed box
+  (+1 cm) and they surround the members in $\geq$8 of 12 horizontal sectors. A container leaves walls and a rim;
+  a group box is the union of its members. Thresholds were fixed before the Val run.
+\fi
 \end{enumerate}
 The rationale is that matching is AABB IoU with many matches just above 0.25: moving an object by 1 cm can cost a
 match ($\approx-6$ points) while freeing it earns $\approx+1.4$, so we move the \emph{support}, not the objects.
 
 \section{Experimental protocol}
-Code: branch \texttt{track2-plus}, commit \todo{final 40-char SHA}. Final configuration:
-\path{configs/track2_plus/final3.json} (copied to \path{submission/code/final_config.json}). Hardware: Google Colab
-NVIDIA L4 (24 GB) for inference; post-processing is CPU-only. The baseline (perception + Fire3D) takes 14--36 min per
-scene on the L4; post-processing plus local evaluation takes 4.5--8 min per scene, most of it Blender evaluation.
-Model weights are the course-provided checkpoints (\path{models/manifest.json}); no weights were trained or changed.
-Floor estimates use a geometry-only rerun of the baseline's Pi3X stage (\texttt{geom\_val}, \texttt{geom\_test}),
-because the batch runs pruned depth maps. Dev was used for the first baseline check and three evidence scenes; every design decision was
-screened on all ten Val scenes; Test is used only for the Kaggle upload.
-Commands: \path{scripts/colab/run_variant.py --config configs/track2_plus/final3.json --split val}, then
-\path{summarize_scores.py}; Test: the same with \texttt{--split test}, \path{validate_submission.py},
-\path{export_kaggle.py}.
+Code: branch \texttt{track2-plus}, commit \texttt{\CodeCommit}; final configuration \FinalConfig\ (copied to
+\path{code/final_config.json}). Hardware: Google Colab L4 (24 GB) and A100 (40 GB); post-processing is CPU-only.
+The baseline (perception + Fire3D) takes 14--36 min per scene on the L4; the track rescue adds a Fire3D pass over
+1--3 objects per scene; post-processing plus local evaluation takes 4.5--15 min per scene, mostly Blender evaluation.
+Model weights are the course checkpoints (\path{models/manifest.json}); nothing was trained. Floor estimates use a
+geometry-only rerun of the Pi3X stage (\texttt{geom\_val}, \texttt{geom\_test}) because the batch runs pruned depth
+maps. \textbf{Selection rule:} every design decision was screened on all ten Val scenes and the final variant is the
+highest Val mean; Dev serves for three evidence scenes and as a sanity check; Test is used only for Kaggle uploads.
+Commands: \path{scripts/colab/run_variant.py --config <config> --split val}, then \path{summarize_scores.py};
+Test: the same with \texttt{--split test}, \path{validate_submission.py}, \path{export_kaggle.py}. The rescue chain
+is \path{scripts/colab/fuse_variant.py} (fraction 0.15), \path{rescue_tracks.py prepare}, Fire3D via
+\path{scripts/baseline/run.py --stages fire3d --fusion-run}, \path{rescue_tracks.py add}.
 
 \section{Quantitative results and controlled comparisons}
 \begin{table}[h]\centering\small
 \begin{tabular}{lrrrrrrr}\toprule
 Val & match & scene geo & obj geo & scene app & obj app & collision & benchmark \\\midrule
 Baseline (reproduced) & 0.430 & 0.572 & 0.197 & 0.487 & 0.159 & 0.000 & 33.67 \\
-\textbf{Final (\texttt{t2p\_final3})} & 0.471 & 0.723 & 0.197 & 0.446 & 0.152 & 0.325 & \textbf{40.06} \\\bottomrule
+\texttt{t2p\_final3} (steps 1--5) & 0.471 & 0.723 & 0.197 & 0.446 & 0.152 & 0.325 & 40.06 \\
+\texttt{t2p\_rescue} (+ step 6) & 0.498 & 0.720 & 0.208 & 0.444 & 0.163 & 0.350 & 41.12 \\
+\texttt{t2p\_rescue\_container} (+ check) & 0.523 & 0.721 & 0.230 & 0.445 & 0.184 & 0.279 & 41.70 \\\bottomrule
 \end{tabular}
-\caption{Val means over all ten scenes (six metric groups).}
+\caption{Val means over all ten scenes (six metric groups). The final method is \Final.}
 \end{table}
 
 \begin{table}[h]\centering\small
 \begin{tabular}{lrrrrrrrrrr}\toprule
 Scene & 000 & 001 & 002 & 003 & 004 & 005 & 006 & 007 & 008 & 009 \\\midrule
 Baseline & 28.77 & 22.57 & 37.85 & 32.98 & 45.87 & 38.78 & 34.54 & 34.84 & 29.92 & 30.53 \\
-Final & 37.62 & 25.85 & 43.37 & 37.72 & 50.87 & 48.82 & 42.50 & 40.30 & 33.22 & 40.30 \\\bottomrule
+\texttt{t2p\_rescue} & 37.62 & 25.44 & 50.46 & 41.97 & 50.87 & 48.80 & 42.54 & 40.30 & 32.86 & 40.30 \\
+\texttt{t2p\_rescue\_container} & 37.62 & 25.44 & 47.19 & 41.97 & 50.87 & 54.39 & 42.54 & 40.30 & 36.35 & 40.30 \\\bottomrule
 \end{tabular}
-\caption{Per-scene Val benchmark. Every scene improves (+3.3 to +10.0).}
+\caption{Per-scene Val benchmark. Both versions beat the baseline in all ten scenes.}
 \end{table}
 
-\begin{table}[h]\centering\small
+\begin{table}[h]\centering\footnotesize
 \begin{tabular}{llr}\toprule
 Variant & Change (cumulative) & Val mean \\\midrule
 \texttt{t2p\_passthrough} & re-export baseline GLBs (control) & 33.665 \\
@@ -97,149 +133,147 @@ Variant & Change (cumulative) & Val mean \\\midrule
 \texttt{t2p\_lower} & + lower table under resting objects, move objects $\leq$1 cm & 37.861 \\
 \texttt{t2p\_lower75} & top = 75th percentile of up-facing heights & 38.779 \\
 \texttt{t2p\_final} & + repair after flattening, floor clamp (no-ops on Val) & 38.779 \\
-\texttt{t2p\_nested} (screen) & + nested-prediction removal & 40.024 \\
-\textbf{\texttt{t2p\_final3}} & + floor-patch removal (no-op on Val); end-to-end rerun & \textbf{40.057} \\
-\texttt{t2p\_final2} & final3 minus nested removal (same rerun) & 38.812 \\\midrule
-\texttt{t2p\_place} & snap + lift + push objects $\leq$3 cm & loses matches (000 $-$6.4, 003 $-$7.4) \\
-\texttt{t2p\_carve} & dent the table under objects & no gain (evaluator convex-hulls open parts) \\
-\texttt{t2p\_table\_legs} (000/001) & add legs to slab tables only & 28.77$\to$28.42, 22.57$\to$22.10 \\
-\texttt{fuse\_group50} & group-mask filter in fusion (proxy) & 29 TP/15 FP vs 29/13: no gain \\\bottomrule
+\texttt{t2p\_final2} & + floor-patch removal; end-to-end rerun & 38.812 \\
+\texttt{t2p\_final3} & + nested-prediction removal & 40.057 \\
+\texttt{t2p\_rescue} & + track rescue (step 6) & 41.117 \\
+\texttt{t2p\_rescue\_container} & + container check for nested removal & 41.697 \\\midrule
+\texttt{t2p\_rescue\_nonest} & \texttt{t2p\_rescue} without nested removal & 41.057 \\
+\texttt{t2p\_place} & snap + lift + push objects $\leq$3 cm & 000 $-$6.4, 003 $-$7.4 \\
+\texttt{t2p\_carve} & dent the table under objects & no gain \\
+\texttt{t2p\_tamodal} & table box extended to the floor (vs.\ control 40.269) & 38.953 \\
+\texttt{fuse\_group50} & group-mask filter in fusion (matching proxy) & no gain \\\bottomrule
 \end{tabular}
-\caption{Controlled Val comparisons; each row changes one thing. The \texttt{t2p\_nested} screen applied the nested
-rule to the \texttt{t2p\_final} meshes; \texttt{t2p\_final3} re-ran everything from the baseline meshes with a fresh
-floor estimate (GPU depth is not bit-deterministic), hence 40.024 vs 40.057.}
+\caption{Controlled Val comparisons; each row changes one thing. Unchanged scenes reproduce exactly between
+post-processing variants (the evaluator and post-processing are deterministic on the same GLBs).}
 \end{table}
 
-Table grounding alone matches the table in 10/10 Val scenes (was 5/10) but changes the mean only +0.75, because
-the matched table enters the object geometry/appearance averages. Collision credit appears only once fragments are
-removed and the support is lowered (0 $\to$ 0.244, then 0.325 with nested removal); it is capped by recall.
+\paragraph{Is any of it significant?} Paired over the ten Val scenes, the whole method beats the baseline in
+10/10 scenes (\texttt{t2p\_rescue}: +7.45, Wilcoxon $p{=}0.002$, bootstrap 95\% CI [+5.5, +9.4]). The later single
+steps do not: track rescue over \texttt{t2p\_final3} is +1.06 (3 of 6 changed scenes better, CI [$-$0.1, +2.7]),
+nested removal with rescue present +0.06 (CI [$-$1.9, +1.9]), the container check +0.58 (2 of 3 changed scenes better,
+CI [$-$0.65, +2.05]). Val also served for selection among $\sim$15 variants, so its gains are optimistic.
 
-\paragraph{Test (Kaggle, prediction-only).} Baseline 25.16264 (submission 59406932); \texttt{t2p\_final} 26.78335
-(59422039); \textbf{final \texttt{t2p\_final3} 25.64205 (59511990)}; diagnostic ablation \texttt{t2p\_final2}
-(\texttt{t2p\_final3} without nested removal) 27.51488 (59562943). The final method was selected by the Val mean
-as required, not by these scores.
+\paragraph{Test (Kaggle, prediction-only).} Baseline 25.16264 (59406932); \texttt{t2p\_final} 26.78335 (59422039);
+\texttt{t2p\_final3} 25.64205 (59511990); diagnostic \texttt{t2p\_final2} 27.51488 (59562943); \texttt{t2p\_rescue}
+25.69389 (59589714); \texttt{t2p\_rescue\_container} \ContainerKaggle\ (\ContainerSub). \textbf{Final: \Final,
+\FinalKaggle\ (\FinalSub).} The final method was selected by the Val mean as required, not by these scores. Only
+about a third of the Val gain transfers (\texttt{t2p\_final}: +5.11 Val, +1.62 Test), and the nested-removal step
+reverses sign (below).
 
 \section{Analysis and visualization}
-\subsection{Make the visual story easy to follow}
-\todo{figure: input frames + poses; instance views; assembled scene; isolated objects from two sides.}
-
 \subsection{Nine-scene results and visual evidence}
-\begin{center}
+\begin{center}\small
 \begin{tabular}{llll}\toprule
-Split & Selected scene 1 & Selected scene 2 & Selected scene 3 \\
-\midrule
+Split & Selected scene 1 & Selected scene 2 & Selected scene 3 \\\midrule
 Dev & dev\_scene\_000 & dev\_scene\_001 & dev\_scene\_002 \\
-Val & val\_scene\_001 & val\_scene\_005 & val\_scene\_009 \\
-Test & test\_scene\_000 & test\_scene\_012 & test\_scene\_019 \\
-\bottomrule\end{tabular}
+Val & val\_scene\_002 & val\_scene\_005 & val\_scene\_008 \\
+Test & test\_scene\_000 & test\_scene\_013 & test\_scene\_019 \\\bottomrule
+\end{tabular}
 \end{center}
-\todo{per-scene evidence panels and six metric groups; Test previews from preview\_outputs.py.}
+The staged \path{evaluation/} tree holds the complete evaluator reports (matches, misses, extras, paired views,
+object dumps, collision witnesses) for all ten Val scenes and the three Dev scenes, and \path{preview_outputs.py}
+montages for the Test scenes. Val 002/005/008 are the scenes where rescue and the container check change the
+result; Test 000/013/019 show a container drop, a rescued floor patch and the 4.2 m floor detection
+(Figure~\ref{fig:test}). Dev benchmark of the final method on 000/001/002: \ifcontainer\DevContainer\else\DevRescue\fi.
+
+\begin{figure}[h]\centering
+\includegraphics[width=.92\linewidth]{figures/merged_groups.png}
+\caption{What the remaining misses are. Two Val tracks whose single instance mask (red) covers several touching GT
+objects; right: each GT object rendered alone with its scene-file name. The scenes are procedural arrangements of
+abstract props (bases, risers, discs, pillars, beams, bins) carrying one realistic payload, settled into contact
+(median gap between GT surfaces 0.4 mm).}\label{fig:groups}
+\end{figure}
 
 \subsection{Interpretation and failure analysis}
-\paragraph{Val$\to$Test gap.} On Val the method gains +6.4; on Kaggle \texttt{t2p\_final} gains +1.6 and the final
-version only +0.5. A prediction-only audit of the uploaded CSV (\path{scripts/colab/audit_csv.py}) showed that the
-export is sound (all collision records complete), but that collision credit collapsed on Test: 26\% of non-table
-predictions were collision-free versus 64\% on Val, mostly because of nested predictions. Nested-prediction removal
-targets exactly these pairs, but it is also the one step whose Val gain did not transfer (below).
-Steep camera orbits (10/20 Test) leave many small objects unseen, which also lowers recall.
+\paragraph{Where the remaining Val errors are (D6).} Of 47 unmatched foreground GT objects in \texttt{t2p\_rescue},
+22 are near misses inside a merged prediction (2.3--19$\times$ the object's volume; none is a partial or offset box),
+11 overlap only a fused track that post-processing removed, and 14 have no track although each has 290--5200
+unassigned depth points in its box. The bottleneck is \emph{under-segmentation of physically interacting objects}
+(containers holding objects, stacks, bridges; Figure~\ref{fig:groups}), not detection thresholds or box accuracy.
+Splitting the 31 merged tracks by 3D connectivity recovers only $\approx$3 objects at 5--20 mm radius, because the
+members touch; removing the support plane first with RANSAC \cite{fischler1981ransac} and clustering the rest
+(the PCL tabletop recipe \cite{rusu2011pcl}; DBSCAN/HDBSCAN \cite{ester1996dbscan,campello2013hdbscan} behave the
+same at these radii) makes it worse (26 $\to$ 13--16 recoverable), because it cuts the objects' own bottoms.
+$k$-means-type methods \cite{lloyd1982kmeans,sculley2010minibatch,bessa2026emeans} need the unknown object count
+and suit high-dimensional appearance features (e.g.\ over-segmenting DINO patch embeddings) more than 3D points.
 
-\paragraph{Why nested-prediction removal fails.} This step is our own addition (Dec 7; it is in neither the course
-baseline nor \texttt{t2p\_final}). We isolated it with \texttt{t2p\_final2}, the final configuration without it, run
-on the same baseline meshes and depth (Table~\ref{tab:nested}), and audited every colliding non-table pair before the
-drop with \path{scripts/colab/nested_audit.py} (Figure~\ref{fig:nested}).
-\begin{table}[h]\centering\small
-\begin{tabular}{lrrr}\toprule
- & without (\texttt{t2p\_final2}) & with (\texttt{t2p\_final3}) & drops: correct / wrong \\\midrule
-Val mean (10 scenes) & 38.81 & 40.06 (+1.25) & 5 / 0 \\
-\texttt{dev\_scene\_000} & 61.55 & 64.15 (+2.59) & 1 / 0 \\
-\texttt{dev\_scene\_001} & 71.68 & 68.03 ($-$3.65) & 0 / 1 \\
-\texttt{dev\_scene\_002} & 54.79 & 54.13 ($-$0.66) & 1 / 1 \\
-Kaggle Test (20 scenes) & 27.51 & 25.64 ($-$1.87) & 24 drops, unlabeled \\\bottomrule
-\end{tabular}
-\caption{Controlled effect of nested-prediction removal. A drop is correct if the dropped prediction was unmatched,
-or was a duplicate whose partner takes over the same GT match.}\label{tab:nested}
-\end{table}
+\paragraph{Why IoU-based suppression cannot fix nesting.} In the Val GT itself, 21 pairs have intersection over the
+smaller box $\geq$0.5: 19 of 74 objects (26\%) sit inside a GT container, and every larger member is a container.
+Their 3D IoU is $\leq$0.23, so the baseline's class-agnostic NMS at 0.65 never sees them, a class-aware NMS would
+suppress even less, Soft-NMS \cite{bodla2017softnms} only re-ranks (our metric is F1 over a hard set), and DIoU-NMS
+\cite{zheng2020diou} targets boxes with distant centres, the opposite case. Intersection over the minimum detects
+nesting but cannot tell a group box from a real container; deleting on it alone is invalid on this data.
+
+\paragraph{Why nested-prediction removal fails on Test.} Our nested rule (step 5) assumed one prediction of a nested
+colliding pair is redundant. That held for all 8 such pairs on Val (+1.25 over \texttt{t2p\_final2}, 4/4 changed
+scenes better, t-test $p{=}0.04$), but Dev already contained two pairs of distinct GT objects and lost $-$3.65 and
+$-$0.66 (Figure~\ref{fig:nested}); no threshold setting removes the Dev errors while keeping a useful drop. On Kaggle,
+removing only this step raises Test from 25.64 to 27.51. With rescued objects present the rule removes 10 of the 20
+rescued Test objects and 6 originals it previously kept, because a container is dropped once a rescued object
+sits inside it (Figure~\ref{fig:test}, \texttt{test\_scene\_000}); hence \texttt{t2p\_rescue} scores only +0.05 over
+\texttt{t2p\_final3} on Test. The container check (step 7 in the container version) uses point evidence instead of
+boxes: on Val it protects two real containers in 005 (three rescued true positives survive, +5.59) and a bowl in 008
+(+3.49), but a plank bridge with one detected member passes as a container in 002 ($-$3.27), as anticipated.
 \begin{figure}[h]\centering
-\includegraphics[width=\linewidth]{figures/nested_census.pdf}
-\caption{All colliding non-table prediction pairs on Val and the three Dev scenes, in the rule's two features. The
-rule ignores pairs below the dashed line and drops the larger box left of the dotted line, the smaller one right of it.
-Val held no pair of two distinct GT objects; both Dev failures are such pairs, inside the region where Val's
-correct drops lie.}\label{fig:nested}
+\includegraphics[width=.86\linewidth]{figures/test_defects.png}
+\caption{Prediction-only Test diagnostics for \texttt{t2p\_rescue}: candidate meshes projected into an input frame,
+coloured by their fate in post-processing. 019: the 4.2 m floor patch removed. 013: a floor patch admitted by the
+rescue and removed by the same rule; a container ring dropped. 000: a real container dropped while its contents
+are kept. 007: three rescued objects dropped.}\label{fig:test}
 \end{figure}
-The failure is in the premise, not the thresholds. The rule assumes that when two boxes nest and collide, one
-prediction is redundant: a group box around its member, a fragment, or a duplicate. That held for all 8 colliding
-pairs on Val, so the step looked perfect there (5/5 drops of unmatched predictions, all in 4 scenes, +2.9 to +3.3
-each). But Val contained \emph{no} pair of two distinct GT objects, so it could not test the premise. Dev has two:
-an object lying inside a larger matched object (\texttt{dev\_scene\_001}, containment 1.0, volume ratio 15.7) and two
-real objects whose boxes overlap 85\% (\texttt{dev\_scene\_002}, ratio 2.8). Either branch of the rule then deletes a
-true positive. Its other two Dev drops were genuine duplicates of one GT object, which the rule handles correctly.
-AABB containment and volume ratio cannot tell these cases apart, and our predictions carry no category label
-(every instance is \texttt{unknown}), so no other cue was available. A sweep of both thresholds on the audited
-pairs ($\texttt{min\_contain}\in\{0.5,\dots,0.9\}$, ratio threshold $\in\{1.5,\dots,32,\infty\}$) confirms this. Val is
-error-free for any ratio threshold between 4 and 12. Dev keeps 2 correct and 2 wrong drops for every ratio
-threshold at $\texttt{min\_contain}\le0.7$, and keeps only the wrong ones at $\ge0.8$, because the true-positive
-pairs nest \emph{more} tightly than the duplicates. No setting removes the Dev errors while keeping a useful drop.
-The scoring also makes errors costly: in \texttt{dev\_scene\_001} the drop frees the remaining object (collision
-+0.20) but loses one of five matches (matching $-$0.11, object geometry $-$0.09, object appearance $-$0.11), a net
-$-$3.65 points, while a correct drop gains about +2.6 to +3.3. On Test the rule fired 24 times in 20 scenes, often outside the Val range: 7 of the 23 drops our audit
-reproduces take the fragment branch at volume ratios of 10.6--362 (three predictions inside one box in
-\texttt{test\_scene\_012}), and in 11 of 23 removing the victim alone does not free its partner. The Kaggle ablation
-confirms the harm: removing only this step raises the Test score from 25.64 to 27.51, while floor-patch removal, the
-other step new in \texttt{t2p\_final3}, accounts for +0.73 over \texttt{t2p\_final}. A sound version would need identity evidence (multi-view mask
-consistency, labels, or mesh rather than box containment) and a check that each drop frees a matched object. Seven
-Val pairs were too few to show this; following the handout, the final method is still the Val-best
-\texttt{t2p\_final3}.
+\begin{figure}[h]\centering
+\includegraphics[width=.6\linewidth]{figures/nested_census.pdf}
+\caption{All colliding non-table prediction pairs on Val and Dev in the nested rule's two features. Val held no pair
+of two distinct GT objects; both Dev failures are such pairs, inside the region where Val's correct drops lie.}\label{fig:nested}
+\end{figure}
 
-\paragraph{Two upstream ideas: amodal boxes and track retention.} Both change what Fire3D is asked to generate, so
-both were run through the full evaluator on all ten Val scenes with their own controls (Table~\ref{tab:explore}).
-\begin{table}[h]\centering\small
-\begin{tabular}{llr}\toprule
-Variant & Change & Val mean \\\midrule
-\texttt{t2p\_final3} & reference & 40.057 \\
-\texttt{t2p\_tctrl} & table regenerated by Fire3D from its observed box (control for C) & 40.269 \\
-\texttt{t2p\_tamodal} & C: table box extended down to the estimated floor & 38.953 \\
-\texttt{t2p\_rescue} & tracks seen in $\geq$15\% (not 25\%) of frames, added to \texttt{t2p\_final3} & 41.117 \\\bottomrule
-\end{tabular}
-\caption{Upstream variants on Val, each post-processed with the \texttt{t2p\_final3} configuration.}\label{tab:explore}
-\end{table}
-\emph{C, amodal table box.} Fire3D generates each object inside a cube fitted to its observed points, and the
-table's observed box covers only its top (e.g.\ $z\in[0.71,0.75]$\,m in \texttt{val\_scene\_000}), so legs are
-never generated. Extending the box to the floor estimate does make Fire3D generate a much taller table (0.13--0.73\,m
-there), but not a correct one: scene geometry falls from 0.726 to 0.672 and the mean drops by 1.32 against the
-control that regenerates the table from its observed box. Our box legs (Section~1) remain better.
-\emph{E, visibility-aware track retention.} The baseline keeps a fused track only if it is seen in 25\% of the 192
-frames. We hypothesized that missed small objects are often out of view or occluded and added an opt-in rule that
-keeps a track seen in a fraction of the frames whose camera sees its box center unoccluded (predicted-depth test).
-On the matching proxy it rescued nothing at fractions 0.5 and 0.3 (28 TP / 13 FP, as the control), while lowering
-the fixed fraction to 0.15 gave 33 / 17. The diagnosis falsifies the hypothesis: every object the 0.15 threshold
-rescues is in view and unoccluded in all 192 frames, yet detected in only 29--47; per-frame detection recall, not
-visibility, is the bottleneck. Running Fire3D on only those rescued tracks (10 objects in 6 scenes) and adding them
-to the \texttt{t2p\_final3} scenes raises Val to 41.117 (TP 25$\to$27, FP unchanged; \texttt{val\_scene\_002}
-+7.1, \texttt{val\_scene\_003} +4.3, two scenes $-$0.4). \todo{Test result of \texttt{t2p\_rescue} and the final
-selection.}
+\paragraph{Upstream ideas.} \emph{C, amodal table box}: extending the table's box to the floor makes Fire3D generate a
+taller but wrong table ($-$1.32 against a control that regenerates the table from its observed box; scene-geometry
+precision 0.630$\to$0.547 and recall 0.712$\to$0.583 both fall, so the generated support is not merely
+hallucinated). \emph{E, visibility-aware track retention}: falsified; every object a 15\% threshold rescues is in view
+and unoccluded in all 192 frames yet detected in only 29--47, so per-frame detection recall is the bottleneck. This
+led to step 6: 9 rescued Val objects, 6 of them true positives; nested removal deletes 4 of the 6 (the 2$\times$2
+ablation: rescue gains +2.25 without nested removal, +1.06 with it). \emph{E2, held-out geometric support} (does the
+track's surface reappear in frames where it was not detected?) kept 4 of 6 rescued TPs and rejected 2 of 3 FPs: a
+wrong-instance FP is a real surface. \emph{F, pose refinement} was dropped after measuring that Fire3D meshes already
+sit on their observations (median 1.4 mm residual).
 
-\paragraph{Other limitations.} Object geometry and appearance are unchanged (we do not modify Fire3D); scene
-appearance drops 0.487 $\to$ 0.446 under table lowering (unexplained, 007/009 most). Legs are boxes, not the true
-leg shape. Collision credit is capped by matching recall (0.47).
+\paragraph{Labels as a prior.} Labels are not scored, but Florence votes per track carry signal: container words
+(bowl/box/tray/basin) make up 50\% of the votes of tracks that match a GT container versus 1\% for other objects;
+plural phrases (``two blue blocks'') separate groups from single objects only weakly (32\% vs 15\%), and composite
+arrangements get single-object names (``bench'', ``stool''), so labels would confirm those merges.
+A container check that also required container words would have rejected the 002 bridge; we report this as
+post-hoc and did not select it.
+
+\paragraph{Limitations and next steps.} Object geometry and appearance are almost unchanged (we do not modify Fire3D);
+legs are boxes; collision credit is capped by recall (0.50--0.52). The main open problem is splitting touching
+objects, which needs per-object 2D evidence: colour boundaries (the props have flat, distinct colours), concavity
+cuts (LCCP \cite{stein2014lccp}, though containers are concave by design and Pi3X depth noise of 4--7 mm blurs creases
+on 6 cm objects), multi-view voting of per-frame boundaries, and a top-down height map to recognise container rims.
 
 \section{AI-human collaboration}
 Claude Code (Anthropic) was used throughout to drive the Colab runtime, write the post-processing package and the
-diagnostic scripts, and propose hypotheses; the full record is \path{submission/ai_collaboration.jsonl}. Key
-episodes: measuring rather than accepting an initial claim that Fire3D was CPU-bound (the cause was a GPU lock);
-tracing zero collision credit to the evaluator's component rule; finding that moving objects loses matches and
-switching to lowering the support; diagnosing the Kaggle gap with a CSV audit. The student chose the runtime and
-storage, approved every Kaggle upload, and decided to freeze \texttt{t2p\_final3} (best Val mean, per the handout
-rule) before its Test score was known. Failed AI suggestions (snapping, carving, slab legs, group-mask filter) are reported
-above as negative results.
+diagnostic scripts, and propose hypotheses; the full record is \path{ai_collaboration.jsonl}. Key episodes: measuring
+rather than accepting a claim that Fire3D was CPU-bound (the cause was a GPU lock); tracing zero collision credit to the
+evaluator's component rule; switching from moving objects to lowering the support; diagnosing the Kaggle gap with a
+CSV audit; withdrawing its own explanation of idea C after D5; correcting an over-claim (``drop\_nested removes the
+rescued FPs'') once the 2$\times$2 showed the dropped objects were TPs; and measuring the GT nesting rate before
+proposing the container check. The student chose the runtime and storage, approved every Kaggle upload and every
+public step, set the Val-mean selection rule and applied it (choosing \texttt{t2p\_final3}, then
+\texttt{t2p\_rescue}\ifcontainer, then \texttt{t2p\_rescue\_container}\fi), asked for significance tests, and pushed for
+explanations of the merged groups, the NMS question and the label prior. Failed suggestions (snapping, carving, slab
+legs, group-mask filter, amodal boxes, E2) are reported above.
 
-\section{Reproduction and submission checklist}
-\todo{exact final command; model SHA-256 (models/manifest.json); ten-case Val summary; selected scenes; source
-snapshot.}
+\section{Reproduction and submission}
+Final command (after the baseline, rescue chain and \texttt{geom\_*} depth runs): \path{python scripts/colab/run_variant.py
+--config} \FinalConfig\ \texttt{--split test}, then \path{validate_submission.py} and \path{export_kaggle.py}
+(\path{code/README.md} lists every step). Model SHA-256s: \path{models/manifest.json}. Ten-case Val summary:
+\path{evaluation/val_summary.json}.
 \begin{description}
-\item[HF dataset:] \todo{account/repo}
-\item[Full commit:] \todo{40-character commit containing results.zip}
-\item[Results SHA-256:] \todo{}
-\item[Kaggle submission:] 59511990
+\item[HF results dataset:] \texttt{\HFRepo}
+\item[Full commit:] \texttt{\HFRev}
+\item[\texttt{results.zip} SHA-256:] \texttt{\ResultsSHA}
+\item[Kaggle submission:] \FinalSub\ (public score \FinalKaggle)
 \end{description}
 \bibliographystyle{unsrt}
 \bibliography{references}
