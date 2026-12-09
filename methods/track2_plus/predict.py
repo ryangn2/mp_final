@@ -71,7 +71,10 @@ def predict(scene):
     if cfg.get('drop_nested', {}).get('enabled'):
         table = report.get('table_completion', {}).get('table_id', find_table(entries, meshes))
         report['drop_nested'] = {}
-        meshes = drop_nested(meshes, table, cfg['drop_nested'], report['drop_nested'])
+        objects = base / 'intermediates/perception/objects'
+        observed = {i: np.load(objects / f'obj_{i:03d}' / 'points.npz')['xyz'] for i in meshes
+                    if (objects / f'obj_{i:03d}' / 'points.npz').is_file()}
+        meshes = drop_nested(meshes, table, cfg['drop_nested'], report['drop_nested'], observed)
     destination = outputs / cfg['name'] / 'reports'
     destination.mkdir(parents=True, exist_ok=True)
     (destination / f'{scene.scene_uid}.json').write_text(json.dumps(report, indent=2, default=float) + '\n')
