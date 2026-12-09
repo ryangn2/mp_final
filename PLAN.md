@@ -29,7 +29,12 @@ The user develops on macOS. GPU work runs on **Google Colab (A100 now, L4 before
   on `main`, cron 00:07/00:41/02:23/04:23 UTC Dec 10. It downloads the CSV from the private release
   `kaggle-t2p-rescue-container`, checks its SHA-256 and submits at most once, never after 05:59 UTC or into a used
   daily slot. Secret `KAGGLE_API_TOKEN` was set from the Colab secret. Kaggle allows 1 submission per UTC day; the
-  deadline is 2026-12-10 05:59 UTC.
+  deadline is 2026-12-10 05:59 UTC. Pushed to `main` (94265a5); CSV release asset uploaded (136,363,735 B, SHA-256
+  `f6c05bd5…4616`). Dry run 48261847907 passed (hash OK, Kaggle auth OK, refused the used Dec 9 slot as designed).
+  Check the run after 00:07 UTC with `gh run list -R ryangn2/mp_final --workflow kaggle_submit.yml`.
+- **Credential exposure (Dec 9 ≈08:31 UTC):** a curl timeout traceback printed the GitHub token in a Colab cell output
+  (cleared within a minute). Rotate the GitHub token and update the `GH_TOKEN` Colab secret.
+- **Dev 000–002 have no rescued tracks**, so on Dev `t2p_rescue` reduces to the `t2p_final3` post-processing.
 - **Pipeline:** `scripts/colab/handin.sh <method> <config> <submission id> <score>` (Test previews, Test ZIP,
   receipt, staging, `results.zip`), then `scripts/colab/report_values.py` + latexmk for the report version, then
   `project_submission.py` for the course ZIP. HF results dataset: `RNg-ML/cs498-track2-results` (private until
