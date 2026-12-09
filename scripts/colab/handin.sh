@@ -15,8 +15,18 @@ for s in $TEST; do
     python scripts/student/preview_outputs.py --manifest "outputs/$METHOD/test_scene_$s/evaluation/mesh_manifest.json"
 done
 python scripts/student/package_submission.py --predictions "outputs/$METHOD" --output "$OUT/test_results.zip"
-python scripts/student/kaggle_receipt.py --csv "outputs/kaggle/${METHOD}_test.csv" --submission-id "$SUB" \
-  --output "outputs/kaggle/${METHOD}_receipt.json"
+RECEIPT="outputs/kaggle/${METHOD}_receipt.json"
+if [ -f "$RECEIPT" ]; then  # kaggle_receipt.py never overwrites; reuse it only if it names this CSV and submission
+  python - "$RECEIPT" "outputs/kaggle/${METHOD}_test.csv" "$SUB" <<'EOF'
+import hashlib, json, sys
+receipt, csv, sub = json.load(open(sys.argv[1])), sys.argv[2], int(sys.argv[3])
+digest = hashlib.sha256(open(csv, 'rb').read()).hexdigest()
+assert receipt['submission_id'] == sub and receipt['csv_sha256'] == digest, 'existing receipt does not match'
+print('receipt reused', sub, digest[:12])
+EOF
+else
+  python scripts/student/kaggle_receipt.py --csv "outputs/kaggle/${METHOD}_test.csv" --submission-id "$SUB" --output "$RECEIPT"
+fi
 python scripts/colab/stage_submission.py --method "$METHOD" --config "$CONFIG" --csv "outputs/kaggle/${METHOD}_test.csv" \
   --receipt "outputs/kaggle/${METHOD}_receipt.json" --results "$OUT/test_results.zip" \
   --dev $DEV --val $VAL --test $TEST --analysis outputs/diagnostics --out "$OUT/submission"
