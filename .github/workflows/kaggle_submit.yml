@@ -1,0 +1,77 @@
+# One scheduled Kaggle upload of a prepared, hash-pinned CSV (student-authorized, Dec 9 2026).
+# The competition allows one submission per UTC day; the Dec 10 UTC slot opens 00:00 UTC (18:00 CST) and the
+# deadline is 05:59 UTC. Several cron times guard against delayed or dropped schedule runs; the script submits at
+# most once (it skips if this file was already submitted or the day's slot is used). Run it by hand with
+# dry_run=true to check the secret and the download without submitting.
+name: Scheduled Kaggle submission
+
+on:
+  schedule:
+    - cron: '7 0 10 12 *'
+    - cron: '41 0 10 12 *'
+    - cron: '23 2 10 12 *'
+    - cron: '23 4 10 12 *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check the secret and the CSV without submitting
+        type: boolean
+        default: true
+
+concurrency:
+  group: kaggle-submit
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPETITION: cs498-fall-2026-track2-reconstruction
+      RELEASE_TAG: kaggle-t2p-rescue-container
+      CSV_NAME: t2p_rescue_container_test.csv
+      CSV_SHA256: f6c05bd5a4d206a3093ad9a6f6ad90c7c3f1b601785d5d2696d0221eec914616
+      MESSAGE: 't2p_rescue_container: t2p_rescue + container check for nested drops (Val 41.697)'
+      DEADLINE_UTC: '2026-12-10T05:59:00+00:00'
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Install the Kaggle client
+        run: pip install --quiet kaggle==2.0.2
+      - name: Download and verify the CSV
+        run: |
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$CSV_NAME"
+          echo "$CSV_SHA256  $CSV_NAME" | sha256sum --check
+      - name: Submit once and wait for the score
+        run: |
+          python3 - <<'EOF'
+          import datetime as dt, os, sys, time
+          from kaggle.api.kaggle_api_extended import KaggleApi
+          competition, name = os.environ['COMPETITION'], os.environ['CSV_NAME']
+          now = dt.datetime.now(dt.timezone.utc)
+          if now >= dt.datetime.fromisoformat(os.environ['DEADLINE_UTC']):
+              sys.exit(f'Past the deadline ({now.isoformat()}); not submitting')
+          api = KaggleApi()
+          api.authenticate()
+          previous = api.competition_submissions(competition)
+          print('Existing submissions:', [(s.file_name, str(s.date), s.public_score) for s in previous])
+          if any(s.file_name == name for s in previous):
+              print(f'{name} was already submitted; nothing to do')
+              sys.exit(0)
+          if any(str(s.date)[:10] == now.date().isoformat() for s in previous):
+              sys.exit(f'The {now.date()} UTC slot is already used; not submitting')
+          if os.environ['DRY_RUN'] == 'true':
+              print('Dry run: secret, download and checks passed; not submitting')
+              sys.exit(0)
+          print(api.competition_submit(name, os.environ['MESSAGE'], competition))
+          for _ in range(40):
+              time.sleep(30)
+              latest = api.competition_submissions(competition)[0]
+              print(latest.ref, latest.file_name, latest.status, latest.public_score, flush=True)
+              if 'COMPLETE' in str(latest.status) or 'ERROR' in str(latest.status):
+                  break
+          EOF
