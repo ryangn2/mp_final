@@ -14,7 +14,8 @@ for s in $TEST; do
   [ -d "outputs/$METHOD/test_scene_$s/evaluation/prediction_preview" ] || \
     python scripts/student/preview_outputs.py --manifest "outputs/$METHOD/test_scene_$s/evaluation/mesh_manifest.json"
 done
-python scripts/student/package_submission.py --predictions "outputs/$METHOD" --output "$OUT/test_results.zip"
+[ -f "$OUT/test_results.zip" ] || \
+  python scripts/student/package_submission.py --predictions "outputs/$METHOD" --output "$OUT/test_results.zip"
 RECEIPT="outputs/kaggle/${METHOD}_receipt.json"
 if [ -f "$RECEIPT" ]; then  # kaggle_receipt.py never overwrites; reuse it only if it names this CSV and submission
   python - "$RECEIPT" "outputs/kaggle/${METHOD}_test.csv" "$SUB" <<'EOF'
@@ -48,6 +49,7 @@ for name in ['README.md', 'code/README.md']:
 print('README filled:', method, sub, score, f'Val {val:.3f}')
 EOF
 [ -f "submission/report_$METHOD.pdf" ] && cp "submission/report_$METHOD.pdf" "$OUT/submission/report.pdf"
+rm -f "$OUT/results.zip"  # rebuilt from the fresh staging tree
 python scripts/student/project_submission.py --submission-dir "$OUT/submission" --netid ryangn2 \
   --prepare-hf-results --output "$OUT/results.zip"
 sha256sum "$OUT/results.zip"
