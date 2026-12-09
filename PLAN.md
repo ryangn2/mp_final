@@ -303,6 +303,11 @@ Per scene: 000 37.62, 001 25.85, 002 43.36, 003 34.82, 004 50.55, 005 45.81, 006
         019 floor patch and a floor patch the rescue itself admitted in 013, and `drop_nested` removing a real
         container while keeping its contents (000). Under the D6 finding (containers are GT objects in these
         scenes), that is a lost match.
+      - **Nesting in the Val GT itself:** 21 GT pairs have intersection-over-minimum ≥ 0.5, so 19 of 74 foreground
+        objects (26%) sit inside another GT box. Every larger member is a container (PASSIVE body). Their 3D IoU is
+        ≤ 0.23, so the baseline's class-agnostic NMS (IoU 0.65) never touches nested pairs. Any IoMin-based
+        suppression must keep both boxes in these pairs. Boxes alone cannot tell a merged-group box from a real
+        container.
       - **Final selection (student, Dec 9): `t2p_rescue`** by the Val rule (not `t2p_rescue_nonest`); Kaggle upload
         of its Test CSV authorized.
       - **VM recycled again ≈05:10 UTC Dec 9**, after the 04:52 backup had already captured all 20 `t2p_rescue` Test
