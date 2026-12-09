@@ -62,11 +62,12 @@ jobs:
           if any(s.file_name == name for s in previous):
               print(f'{name} was already submitted; nothing to do')
               sys.exit(0)
-          if any(str(s.date)[:10] == now.date().isoformat() for s in previous):
-              sys.exit(f'The {now.date()} UTC slot is already used; not submitting')
+          slot_used = any(str(s.date)[:10] == now.date().isoformat() for s in previous)
           if os.environ['DRY_RUN'] == 'true':
-              print('Dry run: secret, download and checks passed; not submitting')
+              print(f'Dry run: secret and download OK; {now.date()} UTC slot used: {slot_used}; not submitting')
               sys.exit(0)
+          if slot_used:
+              sys.exit(f'The {now.date()} UTC slot is already used; not submitting')
           print(api.competition_submit(name, os.environ['MESSAGE'], competition))
           for _ in range(40):
               time.sleep(30)
