@@ -296,6 +296,13 @@ Per scene: 000 37.62, 001 25.85, 002 43.36, 003 34.82, 004 50.55, 005 45.81, 006
         (p = 0.95). `drop_nested` looked significant on Val (final3 − final2 +1.25, t-test p = 0.04, 4/4 changed scenes)
         yet cost −1.87 on Test. Test only gives a 20-scene aggregate (no per-scene scores, so no test of
         significance): `t2p_final` +1.62 over the baseline vs +5.11 on Val.
+      - **Test fates under `t2p_rescue`** (`scripts/colab/test_defects.py`, prediction-only, `figures/test_defects.png`,
+        `outputs/diagnostics/test_defects.json`): 112 candidates → 72 kept. Of 20 rescued objects, 10 survive.
+        Post-processing also drops 6 original objects that `t2p_final3` kept: the group branch now removes a
+        container once a rescued object sits inside it. The figure shows `drop_floor` correctly removing the
+        019 floor patch and a floor patch the rescue itself admitted in 013, and `drop_nested` removing a real
+        container while keeping its contents (000). Under the D6 finding (containers are GT objects in these
+        scenes), that is a lost match.
       - **Final selection (student, Dec 9): `t2p_rescue`** by the Val rule (not `t2p_rescue_nonest`); Kaggle upload
         of its Test CSV authorized.
       - **VM recycled again ≈05:10 UTC Dec 9**, after the 04:52 backup had already captured all 20 `t2p_rescue` Test
