@@ -219,6 +219,9 @@ boxes: on Val it protects two real containers in 005 (three rescued true positiv
 (+3.49), but a plank bridge with one detected member passes as a container in 002 ($-$3.27), as anticipated.
 On Dev, which played no part in designing it, the check repairs both failures of the nested rule: 68.03$\to$71.68
 in \texttt{dev\_scene\_001} and 54.13$\to$57.87 in \texttt{dev\_scene\_002}, with 000 unchanged (64.15).
+On Test it keeps 88 instead of 72 meshes (11 of 20 scenes are byte-identical to \texttt{t2p\_rescue}; each other
+scene differs only through a protected container) and scores \ContainerKaggle\ on Kaggle against 25.69, our best
+entry; the Test score played no part in choosing it.
 \begin{figure}[!htb]\centering
 \includegraphics[width=.86\linewidth]{figures/test_defects.png}
 \caption{Prediction-only Test diagnostics for \texttt{t2p\_rescue}: candidate meshes projected into an input frame,
