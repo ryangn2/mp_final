@@ -32,8 +32,10 @@ The user develops on macOS. GPU work runs on **Google Colab (A100 now, L4 before
   deadline is 2026-12-10 05:59 UTC. Pushed to `main` (94265a5); CSV release asset uploaded (136,363,735 B, SHA-256
   `f6c05bd5…4616`). Dry run 48261847907 passed (hash OK, Kaggle auth OK, refused the used Dec 9 slot as designed).
   Check the run after 00:07 UTC with `gh run list -R ryangn2/mp_final --workflow kaggle_submit.yml`.
+- **Kaggle `t2p_rescue_container` (2026-12-10 00:29 UTC): public 28.09532**, ID **59626818** (workflow run
+  48440075365, triggered by hand at 00:28 UTC because the 00:07 cron had not started). Best Test score of all entries.
 - **Credential exposure (Dec 9 ≈08:31 UTC):** a curl timeout traceback printed the GitHub token in a Colab cell output
-  (cleared within a minute). Rotate the GitHub token and update the `GH_TOKEN` Colab secret.
+  (cleared within a minute). Rotate the GitHub token and update the `GH_TOKEN` Colab secret (done by the student, Dec 9).
 - **Dev 000–002 have no rescued tracks**, so on Dev `t2p_rescue` reduces to the `t2p_final3` post-processing.
 - **Pipeline:** `scripts/colab/handin.sh <method> <config> <submission id> <score>` (Test previews, Test ZIP,
   receipt, staging, `results.zip`), then `scripts/colab/report_values.py` + latexmk for the report version, then
