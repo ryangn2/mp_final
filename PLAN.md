@@ -34,6 +34,18 @@ The user develops on macOS. GPU work runs on **Google Colab (A100 now, L4 before
   Check the run after 00:07 UTC with `gh run list -R ryangn2/mp_final --workflow kaggle_submit.yml`.
 - **Kaggle `t2p_rescue_container` (2026-12-10 00:29 UTC): public 28.09532**, ID **59626818** (workflow run
   48440075365, triggered by hand at 00:28 UTC because the 00:07 cron had not started). Best Test score of all entries.
+- **Final hand-in: `t2p_rescue_container`** (student decision, Dec 10). Built on the L4 after the A100 VM was lost
+  (`scripts/colab/cpu_recovery.sh`, then `handin.sh`), all on 2026-12-10 UTC:
+  - Its Val evidence scenes came back from the HF backup with visualization pages but only 12 render PNGs each, so
+    the first `results.zip` had 90 broken image links. Re-evaluated Val 002/005/008 (scores unchanged: 47.19, 54.39,
+    36.35) and restaged: 0 warnings.
+  - `results.zip` (622,922,167 B, SHA-256 `a9a3f359…e38a`) is in `RNg-ML/cs498-track2-results` at commit
+    `91363a60f8f5002aff586d5b9c4cf6150300b376`; the dataset is **public**, and an anonymous download of that revision
+    matched the hash.
+  - Report: `submission/report_t2p_rescue_container.pdf` (f177065, code commit 3a136636).
+  - Course ZIP `outputs/handin/ryangn2_track2.zip` (1,647,530 B, SHA-256 `734886bf…dcd6`, 145 entries) is also in the
+    private `RNg-ML/mp_final-outputs` backup.
+  - Left to the student: select 59626818 as final on Kaggle, upload the course ZIP before 23:59 CST, disconnect.
 - **Credential exposure (Dec 9 ≈08:31 UTC):** a curl timeout traceback printed the GitHub token in a Colab cell output
   (cleared within a minute). Rotate the GitHub token and update the `GH_TOKEN` Colab secret (done by the student, Dec 9).
 - **Dev 000–002 have no rescued tracks**, so on Dev `t2p_rescue` reduces to the `t2p_final3` post-processing.
