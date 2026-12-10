@@ -85,13 +85,8 @@ from huggingface_hub import snapshot_download
 snapshot_download(sys.argv[1], repo_type='dataset', local_dir=sys.argv[2],
                   allow_patterns=['build_env.tar.gz.part-*'])
 EOF
-    if [[ -n "$CPU_ONLY" ]]; then  # skip the GPU environments (perception, Fire3D)
-      # evaluation.sh below installs Blender and the evaluation env if they are missing.
-      cat "$PARTS_DIR"/build_env.tar.gz.part-* | pigz -dc | tar -C / -xf - --wildcards \
-        "${REPO_DIR#/}/env/tools/*" "${UV_PYTHON_DIR#/}/*"
-    else
-      cat "$PARTS_DIR"/build_env.tar.gz.part-* | pigz -dc | tar -C / -xf -
-    fi
+    # Extract everything even with CPU_ONLY: the tools env hard-links files stored under the Fire3D env.
+    cat "$PARTS_DIR"/build_env.tar.gz.part-* | pigz -dc | tar -C / -xf -
     rm -rf "$PARTS_DIR"
   else
     pigz -dc "$ARCHIVE" | tar -C / -xf -
